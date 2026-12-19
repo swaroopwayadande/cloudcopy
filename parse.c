@@ -1,0 +1,394 @@
+#include "cloudcopy.h"
+
+#include <json-glib/json-glib.h>
+#include <string.h>
+
+static gboolean node_int64(JsonNode *node, gint64 *out)
+{
+    if (!node || !JSON_NODE_HOLDS_VALUE(node))
+        return FALSE;
+    GType type = json_node_get_value_type(node);
+    if (type == G_TYPE_INT64) {
+        *out = json_node_get_int(node);
+        return TRUE;
+    }
+    if (type == G_TYPE_DOUBLE) {
+        *out = (gint64)json_node_get_double(node);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean object_int64(JsonObject *obj, const char *key, gint64 *out)
+{
+    if (!json_object_has_member(obj, key))
+        return FALSE;
+    return node_int64(json_object_get_member(obj, key), out);
+}
+
+static gboolean object_double(JsonObject *obj, const char *key, double *out)
+{
+    if (!json_object_has_member(obj, key))
+        return FALSE;
+    JsonNode *node = json_object_get_member(obj, key);
+    if (!node || !JSON_NODE_HOLDS_VALUE(node))
+        return FALSE;
+    GType type = json_node_get_value_type(node);
+    if (type == G_TYPE_DOUBLE) {
+        *out = json_node_get_double(node);
+        return TRUE;
+    }
+    if (type == G_TYPE_INT64) {
+        *out = (double)json_node_get_int(node);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static char *object_string_dup(JsonObject *obj, const char *key)
+{
+    if (!json_object_has_member(obj, key))
+        return NULL;
+    JsonNode *node = json_object_get_member(obj, key);
+    if (!node || !JSON_NODE_HOLDS_VALUE(node) ||
+        json_node_get_value_type(node) != G_TYPE_STRING)
+        return NULL;
+    const char *s = json_node_get_string(node);
+    return s ? g_strdup(s) : NULL;
+}
+
+static gboolean object_bool(JsonObject *obj, const char *key)
+{
+    if (!json_object_has_member(obj, key))
+        return FALSE;
+    JsonNode *node = json_object_get_member(obj, key);
+    if (!node || !JSON_NODE_HOLDS_VALUE(node) ||
+        json_node_get_value_type(node) != G_TYPE_BOOLEAN)
+        return FALSE;
+    return json_node_get_boolean(node);
+}
+
+static void file_entry_free(gpointer data)
+{
+    FileEntry *e = data;
+    if (!e)
+        return;
+    g_free(e->name);
+    g_free(e);
+}
+
+GPtrArray *cc_parse_lsjson(const char *json, GError **error)
+{
+    JsonParser *parser = json_parser_new();
+    if (!json_parser_load_from_data(parser, json ? json : "", -1, error)) {
+        g_object_unref(parser);
+        return NULL;
+    }
+
+    JsonNode *root = json_parser_get_root(parser);
+    if (!root || !JSON_NODE_HOLDS_ARRAY(root)) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "rclone returned unexpected JSON");
+        g_object_unref(parser);
+        return NULL;
+    }
+
+    GPtrArray *out = g_ptr_array_new_with_free_func(file_entry_free);
+    JsonArray *arr = json_node_get_array(root);
+    guint n = json_array_get_length(arr);
+    for (guint i = 0; i < n; i++) {
+        JsonNode *node = json_array_get_element(arr, i);
+        if (!node || !JSON_NODE_HOLDS_OBJECT(node))
+            continue;
+        JsonObject *obj = json_node_get_object(node);
+
+        char *name = object_string_dup(obj, "Name");
+        if (!name || !*name) {
+            g_free(name);
+            char *rel = object_string_dup(obj, "Path");
+            if (!rel || !*rel) {
+                g_free(rel);
+                continue;
+            }
+            const char *slash = strrchr(rel, '/');
+            name = g_strdup(slash ? slash + 1 : rel);
+            g_free(rel);
+        }
+
+        FileEntry *e = g_new0(FileEntry, 1);
+        e->name = name;
+        e->is_dir = object_bool(obj, "IsDir");
+        gint64 size = 0;
+        if (object_int64(obj, "Size", &size) && size > 0 && !e->is_dir)
+            e->size = size;
+
+        char *mod = object_string_dup(obj, "ModTime");
+        if (mod && *mod) {
+            GDateTime *dt = g_date_time_new_from_iso8601(mod, NULL);
+            if (dt) {
+                e->mtime = g_date_time_to_unix(dt);
+                g_date_time_unref(dt);
+            }
+        }
+        g_free(mod);
+        g_ptr_array_add(out, e);
+    }
+
+    g_object_unref(parser);
+    return out;
+}
+
+void cc_remote_free(gpointer data)
+{
+    Remote *r = data;
+    if (!r)
+        return;
+    g_free(r->name);
+    g_free(r->type);
+    g_free(r);
+}
+
+GPtrArray *cc_parse_remotes(const char *text)
+{
+    GPtrArray *out = g_ptr_array_new_with_free_func(cc_remote_free);
+    if (!text)
+        return out;
+
+    char **lines = g_strsplit(text, "\n", -1);
+    for (guint i = 0; lines[i]; i++) {
+        char *line = lines[i];
+        g_strstrip(line);
+        if (!*line)
+            continue;
+        char *colon = strchr(line, ':');
+        if (!colon || colon == line)
+            continue;
+        *colon = '\0';
+        char *name = g_strstrip(line);
+        char *type = g_strstrip(colon + 1);
+        if (!*name)
+            continue;
+        Remote *r = g_new0(Remote, 1);
+        r->name = g_strdup(name);
+        r->type = g_strdup(type);
+        g_ptr_array_add(out, r);
+    }
+    g_strfreev(lines);
+    return out;
+}
+
+const char *cc_backend_label(const char *type)
+{
+    if (!type || !*type)
+        return "Remote";
+    static const struct {
+        const char *id;
+        const char *label;
+    } map[] = {
+        { "drive", "Google Drive" },
+        { "s3", "Amazon S3" },
+        { "onedrive", "Microsoft OneDrive" },
+        { "dropbox", "Dropbox" },
+        { "local", "Local folder" },
+        { "gcs", "Google Cloud Storage" },
+        { "b2", "Backblaze B2" },
+        { "azureblob", "Azure Blob Storage" },
+        { "webdav", "WebDAV" },
+        { "sftp", "SFTP" },
+        { "ftp", "FTP" },
+        { "swift", "OpenStack Swift" },
+        { "box", "Box" },
+        { "pcloud", "pCloud" },
+        { "mega", "MEGA" },
+        { "crypt", "Encrypted (crypt)" },
+        { "googlephotos", "Google Photos" },
+        { "sharepoint", "SharePoint" },
+    };
+    for (gsize i = 0; i < G_N_ELEMENTS(map); i++) {
+        if (g_ascii_strcasecmp(type, map[i].id) == 0)
+            return map[i].label;
+    }
+    return type;
+}
+
+void cc_log_line_clear(RcLogLine *line)
+{
+    if (!line)
+        return;
+    g_free(line->level);
+    g_free(line->msg);
+    g_free(line->object);
+    g_free(line->skipped);
+    memset(line, 0, sizeof *line);
+}
+
+gboolean cc_parse_log_line(const char *line, RcLogLine *out)
+{
+    memset(out, 0, sizeof *out);
+    if (!line || !*line)
+        return FALSE;
+
+    JsonParser *parser = json_parser_new();
+    if (!json_parser_load_from_data(parser, line, -1, NULL)) {
+        g_object_unref(parser);
+        return FALSE;
+    }
+    JsonNode *root = json_parser_get_root(parser);
+    if (!root || !JSON_NODE_HOLDS_OBJECT(root)) {
+        g_object_unref(parser);
+        return FALSE;
+    }
+
+    JsonObject *obj = json_node_get_object(root);
+    out->level = object_string_dup(obj, "level");
+    out->msg = object_string_dup(obj, "msg");
+    out->object = object_string_dup(obj, "object");
+    out->skipped = object_string_dup(obj, "skipped");
+    object_int64(obj, "size", &out->size);
+
+    if (json_object_has_member(obj, "stats")) {
+        JsonNode *stats_node = json_object_get_member(obj, "stats");
+        if (stats_node && JSON_NODE_HOLDS_OBJECT(stats_node)) {
+            JsonObject *so = json_node_get_object(stats_node);
+            RcStats *st = &out->stats;
+            st->present = TRUE;
+            object_int64(so, "bytes", &st->bytes);
+            object_int64(so, "totalBytes", &st->total_bytes);
+            object_int64(so, "transfers", &st->transfers);
+            object_int64(so, "totalTransfers", &st->total_transfers);
+            object_double(so, "speed", &st->speed);
+            gint64 eta = 0;
+            if (object_int64(so, "eta", &eta)) {
+                st->eta = eta;
+                st->has_eta = TRUE;
+            }
+            object_int64(so, "errors", &st->errors);
+            st->fatal_error = object_bool(so, "fatalError");
+        }
+    }
+
+    g_object_unref(parser);
+    return TRUE;
+}
+
+static GHashTable *dest_path_set(const char *json)
+{
+    GHashTable *set = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    if (!json || !*json)
+        return set;
+
+    JsonParser *parser = json_parser_new();
+    if (json_parser_load_from_data(parser, json, -1, NULL)) {
+        JsonNode *root = json_parser_get_root(parser);
+        if (root && JSON_NODE_HOLDS_ARRAY(root)) {
+            JsonArray *arr = json_node_get_array(root);
+            guint n = json_array_get_length(arr);
+            for (guint i = 0; i < n; i++) {
+                JsonNode *node = json_array_get_element(arr, i);
+                if (!node || !JSON_NODE_HOLDS_OBJECT(node))
+                    continue;
+                JsonObject *obj = json_node_get_object(node);
+                char *p = object_string_dup(obj, "Path");
+                if (!p || !*p) {
+                    g_free(p);
+                    p = object_string_dup(obj, "Name");
+                }
+                if (p && *p)
+                    g_hash_table_add(set, p);
+                else
+                    g_free(p);
+            }
+        }
+    }
+    g_object_unref(parser);
+    return set;
+}
+
+static gint compare_preview_items(gconstpointer a, gconstpointer b)
+{
+    const PreviewItem *x = *(PreviewItem * const *)a;
+    const PreviewItem *y = *(PreviewItem * const *)b;
+    if (x->kind != y->kind)
+        return (gint)x->kind - (gint)y->kind;
+    return g_utf8_collate(x->path, y->path);
+}
+
+PreviewResult *cc_parse_preview(const char *dry_run_log, const char *dest_lsjson, GError **error)
+{
+    (void)error;
+    PreviewResult *result = g_new0(PreviewResult, 1);
+    result->items = g_ptr_array_new();
+    GHashTable *dest = dest_path_set(dest_lsjson);
+
+    char **lines = g_strsplit(dry_run_log ? dry_run_log : "", "\n", -1);
+    for (guint i = 0; lines[i]; i++) {
+        char *line = lines[i];
+        g_strstrip(line);
+        if (!*line)
+            continue;
+
+        RcLogLine log;
+        if (!cc_parse_log_line(line, &log))
+            continue;
+        if (!log.skipped || !log.object || !*log.object) {
+            cc_log_line_clear(&log);
+            continue;
+        }
+
+        PreviewItem *item = NULL;
+        if (g_strcmp0(log.skipped, "copy") == 0) {
+            item = g_new0(PreviewItem, 1);
+            item->kind = g_hash_table_contains(dest, log.object) ? CC_PREVIEW_UPDATE : CC_PREVIEW_UPLOAD;
+            item->size = log.size;
+        } else if (g_strcmp0(log.skipped, "delete") == 0) {
+            item = g_new0(PreviewItem, 1);
+            item->kind = CC_PREVIEW_DELETE;
+            item->size = log.size;
+        } else if (g_strcmp0(log.skipped, "remove directory") == 0) {
+            item = g_new0(PreviewItem, 1);
+            item->kind = CC_PREVIEW_DELETE;
+            item->is_dir = TRUE;
+        }
+
+        if (item) {
+            item->path = g_strdup(log.object);
+            g_ptr_array_add(result->items, item);
+            if (item->kind == CC_PREVIEW_UPLOAD)
+                result->uploads++;
+            else if (item->kind == CC_PREVIEW_UPDATE)
+                result->updates++;
+            else
+                result->deletes++;
+        }
+        cc_log_line_clear(&log);
+    }
+    g_strfreev(lines);
+    g_hash_table_destroy(dest);
+    g_ptr_array_sort(result->items, compare_preview_items);
+    return result;
+}
+
+void cc_preview_free(PreviewResult *preview)
+{
+    if (!preview)
+        return;
+    for (guint i = 0; i < preview->items->len; i++) {
+        PreviewItem *item = g_ptr_array_index(preview->items, i);
+        g_free(item->path);
+        g_free(item);
+    }
+    g_ptr_array_free(preview->items, TRUE);
+    g_free(preview);
+}
+
+const char *cc_preview_kind_label(PreviewKind kind)
+{
+    switch (kind) {
+    case CC_PREVIEW_UPLOAD:
+        return "Upload";
+    case CC_PREVIEW_UPDATE:
+        return "Update";
+    case CC_PREVIEW_DELETE:
+        return "Delete";
+    }
+    return "";
+}
