@@ -1,0 +1,81 @@
+CloudCopy - How to install and run
+==================================
+
+CloudCopy is a native GTK3 desktop file manager for rclone (C11, GTK3,
+json-glib, Meson). It runs rclone as an asynchronous child process and never
+blocks the GUI.
+
+1. Install dependencies
+-----------------------
+
+Linux (Debian / Ubuntu):
+  sudo apt update
+  sudo apt install build-essential meson ninja-build libgtk-3-dev libjson-glib-dev rclone
+
+Linux (Fedora):
+  sudo dnf install gcc meson ninja-build gtk3-devel json-glib-devel rclone
+
+Linux (Arch):
+  sudo pacman -S base-devel meson ninja gtk3 json-glib rclone
+
+Windows (MSYS2 - open the "MSYS2 MINGW64" shell):
+  pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-meson ^
+    mingw-w64-x86_64-ninja mingw-w64-x86_64-gtk3 ^
+    mingw-w64-x86_64-json-glib mingw-w64-x86_64-rclone
+
+2. Build CloudCopy
+------------------
+
+Open a terminal in the CloudCopy project folder:
+
+  meson setup build
+  ninja -C build
+
+The executable is created at:
+  Linux:   build/cloudcopy
+  Windows: build/cloudcopy.exe
+
+3. Run CloudCopy
+----------------
+
+Linux:
+  ./build/cloudcopy
+
+Windows (MINGW64):
+  ./build/cloudcopy.exe
+
+4. rclone setup
+---------------
+
+CloudCopy looks for rclone in this order:
+  1. The path saved in CloudCopy's settings file.
+  2. rclone on your PATH.
+  3. A file picker that opens if rclone cannot be found (your choice is saved).
+
+Settings file location:
+  Linux:   ~/.config/cloudcopy/settings.ini
+  Windows: GLib user config directory (usually %APPDATA%\cloudcopy\settings.ini)
+
+To configure remotes, click "+ Add remote" in CloudCopy, or use rclone directly:
+  rclone config
+
+5. Quick usage
+--------------
+
+- Click a remote in the left sidebar to browse it in the right pane.
+- Double-click folders to open them; use Up or type a path in the path bar.
+- Select items in one pane and click Copy or Move to send them to the other pane.
+- Sync... previews changes with a dry run first (Upload / Update / Delete);
+  deletions are shown with a red warning and nothing runs until you confirm.
+- Delete always asks for confirmation.
+- New folder creates a folder in the active pane.
+- The transfer bar shows progress, speed, ETA and Cancel; Cancel stops rclone.
+- Errors show the message plus the captured rclone output.
+
+6. Reports and screenshots
+--------------------------
+
+See the reports/ folder for milestone reports, the test report, this run.txt,
+and screenshots of the application.
+
+License: MIT (see LICENSE). CloudCopy is not affiliated with rclone.
