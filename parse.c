@@ -170,9 +170,264 @@ GPtrArray *cc_parse_remotes(const char *text)
         Remote *r = g_new0(Remote, 1);
         r->name = g_strdup(name);
         r->type = g_strdup(type);
+        r->has_client_id = TRUE;
         g_ptr_array_add(out, r);
     }
     g_strfreev(lines);
+    return out;
+}
+
+static gint compare_remote_names(gconstpointer a, gconstpointer b)
+{
+    const Remote *x = *(Remote * const *)a;
+    const Remote *y = *(Remote * const *)b;
+    return g_utf8_collate(x->name ? x->name : "", y->name ? y->name : "");
+}
+
+GPtrArray *cc_parse_config_dump(const char *json, GError **error)
+{
+    GPtrArray *out = g_ptr_array_new_with_free_func(cc_remote_free);
+    JsonParser *parser = json_parser_new();
+    if (!json_parser_load_from_data(parser, json ? json : "", -1, error)) {
+        g_object_unref(parser);
+        g_ptr_array_unref(out);
+        return NULL;
+    }
+
+    JsonNode *root = json_parser_get_root(parser);
+    if (!root || !JSON_NODE_HOLDS_OBJECT(root)) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "rclone config dump was not a JSON object");
+        g_object_unref(parser);
+        g_ptr_array_unref(out);
+        return NULL;
+    }
+
+    JsonObject *root_obj = json_node_get_object(root);
+    GList *members = json_object_get_members(root_obj);
+    for (GList *l = members; l; l = l->next) {
+        const char *name = l->data;
+        if (!name || !*name)
+            continue;
+        JsonNode *node = json_object_get_member(root_obj, name);
+        if (!node || !JSON_NODE_HOLDS_OBJECT(node))
+            continue;
+        JsonObject *remote_obj = json_node_get_object(node);
+        char *type = object_string_dup(remote_obj, "type");
+        if (!type || !*type) {
+            g_free(type);
+            type = g_strdup("");
+        }
+        char *client_id = object_string_dup(remote_obj, "client_id");
+        Remote *r = g_new0(Remote, 1);
+        r->name = g_strdup(name);
+        r->type = type;
+        r->has_client_id = client_id && *client_id;
+        g_free(client_id);
+        g_ptr_array_add(out, r);
+    }
+    g_list_free(members);
+    g_object_unref(parser);
+    g_ptr_array_sort(out, compare_remote_names);
+    return out;
+}
+
+gboolean cc_remote_needs_google_key(const Remote *remote)
+{
+    return remote && g_strcmp0(remote->type, "drive") == 0 && !remote->has_client_id;
+}
+
+gboolean cc_validate_google_credentials(const char *client_id, const char *client_secret, GError **error)
+{
+    static const char suffix[] = ".apps.googleusercontent.com";
+    if (!client_id || !*client_id) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                    "Enter your Google OAuth client ID, or import the client JSON file.");
+        return FALSE;
+    }
+    gsize id_len = strlen(client_id);
+    gsize suffix_len = sizeof(suffix) - 1;
+    if (id_len <= suffix_len || !g_str_has_suffix(client_id, suffix)) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                    "The client ID must be a Desktop app OAuth client ID ending in %s.", suffix);
+        return FALSE;
+    }
+    for (const char *p = client_id; *p; p++) {
+        if (!g_ascii_isgraph(*p)) {
+            g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                        "The client ID contains spaces or invalid characters.");
+            return FALSE;
+        }
+    }
+    if (!client_secret || !*client_secret) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                    "Enter the OAuth client secret, or import the client JSON file.");
+        return FALSE;
+    }
+    gsize secret_len = strlen(client_secret);
+    if (secret_len < 8 || secret_len > 512) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                    "The client secret looks invalid. Paste the full secret from the Desktop app client JSON.");
+        return FALSE;
+    }
+    for (const char *p = client_secret; *p; p++) {
+        if (!g_ascii_isgraph(*p)) {
+            g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                        "The client secret contains spaces or invalid characters.");
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+gboolean cc_parse_google_client_json(const char *text, char **client_id, char **client_secret, GError **error)
+{
+    if (client_id)
+        *client_id = NULL;
+    if (client_secret)
+        *client_secret = NULL;
+
+    JsonParser *parser = json_parser_new();
+    if (!json_parser_load_from_data(parser, text ? text : "", -1, error)) {
+        g_object_unref(parser);
+        return FALSE;
+    }
+    JsonNode *root = json_parser_get_root(parser);
+    if (!root || !JSON_NODE_HOLDS_OBJECT(root)) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                    "This file is not a Google OAuth client JSON file.");
+        g_object_unref(parser);
+        return FALSE;
+    }
+    JsonObject *root_obj = json_node_get_object(root);
+    JsonObject *installed = NULL;
+    if (json_object_has_member(root_obj, "installed")) {
+        JsonNode *node = json_object_get_member(root_obj, "installed");
+        if (node && JSON_NODE_HOLDS_OBJECT(node))
+            installed = json_node_get_object(node);
+    }
+    if (!installed) {
+        if (json_object_has_member(root_obj, "web"))
+            g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                        "This JSON is for a Web application OAuth client. Create a Desktop app client instead.");
+        else
+            g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                        "This JSON does not contain an \"installed\" Desktop app client section.");
+        g_object_unref(parser);
+        return FALSE;
+    }
+
+    char *id = object_string_dup(installed, "client_id");
+    char *secret = object_string_dup(installed, "client_secret");
+    g_object_unref(parser);
+    if (id)
+        g_strstrip(id);
+    if (secret)
+        g_strstrip(secret);
+    if (!cc_validate_google_credentials(id, secret, error)) {
+        g_free(id);
+        g_free(secret);
+        return FALSE;
+    }
+    if (client_id)
+        *client_id = id;
+    else
+        g_free(id);
+    if (client_secret)
+        *client_secret = secret;
+    else
+        g_free(secret);
+    return TRUE;
+}
+
+static gboolean contains_any_ci(const char *lower_text, const char *const *needles)
+{
+    for (gsize i = 0; needles[i]; i++) {
+        if (strstr(lower_text, needles[i]))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+gboolean cc_is_auth_error(const char *text)
+{
+    if (!text || !*text)
+        return FALSE;
+    char *lower = g_ascii_strdown(text, -1);
+    static const char *const needles[] = {
+        "invalid_grant",
+        "invalid_token",
+        "invalid_client",
+        "unauthorized",
+        "token has been expired",
+        "token has expired",
+        "token expired",
+        "expired token",
+        "no refresh token",
+        "couldn't fetch token",
+        "cannot fetch token",
+        "failed to refresh token",
+        "401 unauthorized",
+        "status 401",
+        "reauthenticate",
+        "re-authenticate",
+        NULL
+    };
+    gboolean match = contains_any_ci(lower, needles);
+    g_free(lower);
+    return match;
+}
+
+static char *replace_all_literal(const char *text, const char *needle, const char *replacement)
+{
+    if (!text || !needle || !*needle)
+        return g_strdup(text ? text : "");
+    GString *out = g_string_new(NULL);
+    const char *scan = text;
+    gsize needle_len = strlen(needle);
+    while (TRUE) {
+        const char *hit = strstr(scan, needle);
+        if (!hit) {
+            g_string_append(out, scan);
+            break;
+        }
+        g_string_append_len(out, scan, (gssize)(hit - scan));
+        g_string_append(out, replacement);
+        scan = hit + needle_len;
+    }
+    return g_string_free(out, FALSE);
+}
+
+static char *regex_redact(const char *text, const char *pattern, const char *replacement)
+{
+    GError *error = NULL;
+    GRegex *regex = g_regex_new(pattern, 0, 0, &error);
+    if (!regex) {
+        g_clear_error(&error);
+        return g_strdup(text);
+    }
+    char *result = g_regex_replace(regex, text, -1, 0, replacement, 0, &error);
+    g_regex_unref(regex);
+    if (!result) {
+        g_clear_error(&error);
+        return g_strdup(text);
+    }
+    return result;
+}
+
+char *cc_redact_text(const char *text, const char *secret)
+{
+    char *out = replace_all_literal(text ? text : "", secret && *secret ? secret : "", "[REDACTED]");
+    const char *patterns[] = {
+        "(?i)((?:\\\\?[\"'])?(?:access_token|refresh_token|id_token|client_secret|token)"
+        "(?:\\\\?[\"'])?\\s*[:=]\\s*(?:\\\\?[\"'])?)([^\"'\\s,}&]+)",
+        "(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]+",
+        NULL
+    };
+    for (gsize i = 0; patterns[i]; i++) {
+        char *next = regex_redact(out, patterns[i], "\\1[REDACTED]");
+        g_free(out);
+        out = next;
+    }
     return out;
 }
 

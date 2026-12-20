@@ -13,6 +13,8 @@
       <li>Copy, move, sync, delete and new folder actions</li>
       <li>Sync preview with uploads, updates and deletions highlighted</li>
       <li>Live transfer progress with a Cancel button</li>
+      <li>Guided Google Drive and Google Photos setup with your own OAuth client</li>
+      <li>Shared-key warning badge, own-key reconnect and expired sign-in reconnect dialogs</li>
     </ul>
     <p>CloudCopy requires rclone to be installed separately.</p>
   </description>
@@ -45,6 +47,19 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.0" date="2026-12-21">
+      <description>
+        <p>Adds a guided Google Drive and Google Photos credential setup flow and improves rclone remote discovery and sign-in recovery.</p>
+        <ul>
+          <li>Guided Google Drive/Google Photos wizard explaining why a personal OAuth client is needed, with Google Cloud Console links and JSON import or manual entry</li>
+          <li>Local sign-in port 53682 pre-flight check, cancellable browser sign-in, partial-remote cleanup, friendly OAuth error messages, redacted details and lsd verification</li>
+          <li>Optional saved OAuth credentials in owner-only (0600) settings with a Forget saved credentials button</li>
+          <li>Sidebar Shared key warning badge and right-click Use my own Google key action for existing Drive remotes</li>
+          <li>Reconnect dialog for expired or invalid Google sign-ins while browsing</li>
+          <li>Remote sidebar now reads rclone config dump so own-client credentials are detected</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-20">
       <description>
         <p>Initial release of CloudCopy, a native GTK3 two-pane file manager for rclone.</p>

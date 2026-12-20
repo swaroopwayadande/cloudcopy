@@ -110,7 +110,9 @@ void cc_error_dialog_show(GtkWindow *parent, const char *title, const char *mess
     GtkWidget *title_label = gtk_label_new(title ? title : "Something went wrong");
     gtk_style_context_add_class(gtk_widget_get_style_context(title_label), "dialog-title");
     gtk_label_set_xalign(GTK_LABEL(title_label), 0.0f);
-    char *msg_text = valid_utf8(message ? message : "");
+    char *redacted_msg = cc_redact_text(message ? message : "", NULL);
+    char *msg_text = valid_utf8(redacted_msg);
+    g_free(redacted_msg);
     GtkWidget *message_label = gtk_label_new(msg_text);
     g_free(msg_text);
     gtk_style_context_add_class(gtk_widget_get_style_context(message_label), "dialog-message");
@@ -125,7 +127,9 @@ void cc_error_dialog_show(GtkWindow *parent, const char *title, const char *mess
     gtk_box_pack_start(GTK_BOX(box), head, FALSE, FALSE, 0);
 
     if (details && *details) {
-        char *clean = valid_utf8(details);
+        char *redacted = cc_redact_text(details, NULL);
+        char *clean = valid_utf8(redacted);
+        g_free(redacted);
         g_strchomp(clean);
         GtkWidget *label = gtk_label_new("rclone output");
         gtk_style_context_add_class(gtk_widget_get_style_context(label), "field-label");
@@ -237,6 +241,13 @@ static void on_add_exit(RcRun *run, gboolean cancelled, int exit_code, const cha
     g_free(msg);
 }
 
+static void on_add_type_changed(GtkComboBox *combo, AddRemoteCtx *ctx)
+{
+    const char *type = gtk_combo_box_get_active_id(combo);
+    gtk_button_set_label(GTK_BUTTON(ctx->create_button),
+                         cc_gdrive_type_supported(type) ? "Continue" : "Sign in and save");
+}
+
 static void on_add_response(GtkDialog *dialog, gint response, gpointer user_data)
 {
     AddRemoteCtx *ctx = user_data;
@@ -292,6 +303,15 @@ static void on_add_response(GtkDialog *dialog, gint response, gpointer user_data
     }
 
     gtk_label_set_text(GTK_LABEL(ctx->error_label), "");
+    if (cc_gdrive_type_supported(type)) {
+        App *app = ctx->app;
+        char *wizard_type = g_strdup(type);
+        gtk_widget_destroy(GTK_WIDGET(dialog));
+        cc_gdrive_wizard_show(app, wizard_type, name);
+        g_free(wizard_type);
+        g_free(name);
+        return;
+    }
     g_free(ctx->remote_name);
     ctx->remote_name = name;
     add_remote_set_running(ctx, TRUE, "Waiting for sign-in… finish in your browser if one opened.");
@@ -369,6 +389,7 @@ void cc_add_remote_dialog_show(App *app)
     ctx->type_combo = gtk_combo_box_text_new();
     static const char *const types[][2] = {
         { "drive", "Google Drive" },
+        { "googlephotos", "Google Photos" },
         { "s3", "Amazon S3" },
         { "onedrive", "Microsoft OneDrive" },
         { "dropbox", "Dropbox" },
@@ -385,6 +406,8 @@ void cc_add_remote_dialog_show(App *app)
     for (gsize i = 0; i < G_N_ELEMENTS(types); i++)
         gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ctx->type_combo), types[i][0], types[i][1]);
     gtk_combo_box_set_active(GTK_COMBO_BOX(ctx->type_combo), 0);
+    g_signal_connect(ctx->type_combo, "changed", G_CALLBACK(on_add_type_changed), ctx);
+    on_add_type_changed(GTK_COMBO_BOX(ctx->type_combo), ctx);
     gtk_box_pack_start(GTK_BOX(box), type_label, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), ctx->type_combo, FALSE, FALSE, 0);
 

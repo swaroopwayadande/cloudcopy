@@ -137,6 +137,19 @@ static const char *app_css =
     ".error-dialog textview, .error-dialog textview text { background-color: #f8fafc; color: #334155; }\n"
     ".form-dialog checkbutton, .form-dialog radiobutton { color: #334155; }\n"
     ".form-dialog label:disabled { color: #94a3b8; }\n"
+    ".gdrive-dialog button.primary-button { background-image: none; background-color: #2563eb;"
+    " color: #ffffff; border: 1px solid #2563eb; font-weight: bold; }\n"
+    ".gdrive-dialog button.primary-button:hover { background-color: #1d4ed8; border-color: #1d4ed8;"
+    " color: #ffffff; }\n"
+    ".gdrive-dialog button.primary-button:disabled { background-color: #bfdbfe; border-color: #bfdbfe;"
+    " color: #ffffff; }\n"
+    ".gdrive-dialog button.primary-button:backdrop { color: #ffffff; }\n"
+    ".gdrive-status-title { font-size: 15px; font-weight: bold; color: #0f172a; }\n"
+    ".gdrive-success-icon { color: #15803d; }\n"
+    ".port-box { background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }\n"
+    ".remote-warning-badge { background-color: #fef3c7; border: 1px solid #fde68a; border-radius: 8px;"
+    " padding: 2px 5px; color: #b45309; }\n"
+    ".remote-warning-badge label { font-size: 10px; font-weight: bold; color: #92400e; }\n"
     ".error-dialog button { background-image: none; background-color: #f8fafc; color: #334155;"
     " border: 1px solid #cbd5e1; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; }\n"
     ".error-dialog button:hover { background-color: #eef2ff; color: #1d4ed8; }\n"
@@ -461,19 +474,36 @@ static void on_remotes_exit(RcRun *run, gboolean cancelled, int exit_code, const
         return;
     }
     if (exit_code != 0) {
-        char *msg = first_line_dup(stderr_text);
+        /* Never show rclone's config dump stdout here: it can contain tokens
+         * and client secrets. Only redacted stderr is safe to display. */
+        char *safe_details = cc_redact_text(stderr_text, NULL);
+        char *msg = first_line_dup(safe_details);
         if (!msg || !*msg) {
             g_free(msg);
             msg = g_strdup_printf("Could not list remotes (rclone exited with status %d).", exit_code);
         }
         cc_set_status(app, "Could not list remotes");
-        cc_error_dialog_show(GTK_WINDOW(app->window), "Could not list remotes", msg, stderr_text);
+        cc_error_dialog_show(GTK_WINDOW(app->window), "Could not list remotes", msg, safe_details);
         g_free(msg);
+        g_free(safe_details);
         remotes_ctx_free(ctx);
         return;
     }
 
-    GPtrArray *remotes = cc_parse_remotes(ctx->out->str);
+    GError *parse_error = NULL;
+    GPtrArray *remotes = cc_parse_config_dump(ctx->out->str, &parse_error);
+    if (!remotes) {
+        char *msg = g_strdup_printf("Could not read rclone's remote configuration: %s",
+                                    parse_error ? parse_error->message : "invalid response");
+        char *safe_details = cc_redact_text(stderr_text, NULL);
+        cc_set_status(app, "Could not list remotes");
+        cc_error_dialog_show(GTK_WINDOW(app->window), "Could not list remotes", msg, safe_details);
+        g_free(msg);
+        g_free(safe_details);
+        g_clear_error(&parse_error);
+        remotes_ctx_free(ctx);
+        return;
+    }
     char *select = g_strdup(ctx->select);
     remotes_ctx_free(ctx);
     cc_sidebar_set_remotes(app, remotes, select);
@@ -502,7 +532,7 @@ void cc_refresh_remotes(App *app, const char *select_name)
     ctx->out = g_string_new(NULL);
     ctx->seq = seq;
     ctx->select = g_strdup(select_name ? select_name : "");
-    const char *args[] = { "listremotes", "--long", NULL };
+    const char *args[] = { "config", "dump", NULL };
     app->remotes_run = cc_rclone_run(app, args, on_remotes_line, on_remotes_exit, ctx);
 }
 

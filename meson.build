@@ -1,5 +1,5 @@
 project('cloudcopy', 'c',
-  version: '0.1.0',
+  version: '0.2.0',
   license: 'MIT',
   default_options: ['c_std=c11', 'warning_level=2'])
 
@@ -10,6 +10,7 @@ sources = files(
   'main.c',
   'ui_panes.c',
   'ui_dialogs.c',
+  'gdrive_wizard.c',
   'rclone.c',
   'parse.c',
   'settings.c',

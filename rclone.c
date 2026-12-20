@@ -103,8 +103,8 @@ static gboolean on_spawn_failed(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-RcRun *cc_rclone_run(App *app, const char *const *args, RcLineFunc on_line,
-                     RcExitFunc on_exit, gpointer user_data)
+RcRun *cc_rclone_run_env(App *app, const char *const *args, const char *const *env,
+                         RcLineFunc on_line, RcExitFunc on_exit, gpointer user_data)
 {
     RcRun *run = g_new0(RcRun, 1);
     run->err_buf = g_string_new(NULL);
@@ -122,11 +122,23 @@ RcRun *cc_rclone_run(App *app, const char *const *args, RcLineFunc on_line,
     }
     g_ptr_array_add(argv, NULL);
 
+    GSubprocessLauncher *launcher = g_subprocess_launcher_new(
+        G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+        G_SUBPROCESS_FLAGS_STDERR_PIPE);
+    if (env) {
+        for (guint i = 0; env[i]; i++) {
+            const char *eq = strchr(env[i], '=');
+            if (!eq || eq == env[i])
+                continue;
+            char *key = g_strndup(env[i], (gsize)(eq - env[i]));
+            g_subprocess_launcher_setenv(launcher, key, eq + 1, TRUE);
+            g_free(key);
+        }
+    }
+
     GError *error = NULL;
-    run->proc = g_subprocess_newv((const char *const *)argv->pdata,
-                                  G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE |
-                                  G_SUBPROCESS_FLAGS_STDERR_PIPE,
-                                  &error);
+    run->proc = g_subprocess_launcher_spawnv(launcher, (const char *const *)argv->pdata, &error);
+    g_object_unref(launcher);
     g_ptr_array_free(argv, TRUE);
 
     if (!run->proc) {
@@ -158,6 +170,12 @@ RcRun *cc_rclone_run(App *app, const char *const *args, RcLineFunc on_line,
     start_read(&run->err_pipe);
     g_subprocess_wait_async(run->proc, NULL, on_wait, run);
     return run;
+}
+
+RcRun *cc_rclone_run(App *app, const char *const *args, RcLineFunc on_line,
+                     RcExitFunc on_exit, gpointer user_data)
+{
+    return cc_rclone_run_env(app, args, NULL, on_line, on_exit, user_data);
 }
 
 void cc_rclone_cancel(RcRun *run)

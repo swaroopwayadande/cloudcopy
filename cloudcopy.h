@@ -5,11 +5,12 @@
 
 #define CC_APP_ID "io.github.cloudcopy.CloudCopy"
 #define CC_APP_NAME "CloudCopy"
-#define CC_VERSION "0.1.0"
+#define CC_VERSION "0.2.0"
 
 typedef struct {
     char *name;
     char *type;
+    gboolean has_client_id;
 } Remote;
 
 typedef struct {
@@ -160,6 +161,11 @@ void cc_error_dialog_show(GtkWindow *parent, const char *title, const char *mess
 void cc_sync_preview_dialog_show(App *app, PreviewResult *preview, const char *src_display,
                                  const char *dst_display, const char *src_arg, const char *dst_arg);
 void cc_add_remote_dialog_show(App *app);
+/* Guided Google Drive setup and per-remote credential/reconnect dialogs. */
+gboolean cc_gdrive_type_supported(const char *type);
+void cc_gdrive_wizard_show(App *app, const char *type, const char *suggested_name);
+void cc_gdrive_use_key_dialog_show(App *app, const char *remote_name);
+void cc_reconnect_dialog_show(App *app, const char *remote_name, const char *message, const char *details);
 /* user_data is owned by the dialog and released with destroy when non-NULL. */
 void cc_new_folder_dialog_show(GtkWindow *parent, const char *location, CcNameCallback on_ok,
                                gpointer user_data, GDestroyNotify destroy);
@@ -171,11 +177,20 @@ void cc_rclone_picker_show(GtkWindow *parent, CcPathCallback on_done, gpointer u
 
 /* rclone.c */
 RcRun *cc_rclone_run(App *app, const char *const *args, RcLineFunc on_line, RcExitFunc on_exit, gpointer user_data);
+/* env is a NULL-terminated array of "KEY=VALUE" strings, or NULL. */
+RcRun *cc_rclone_run_env(App *app, const char *const *args, const char *const *env,
+                         RcLineFunc on_line, RcExitFunc on_exit, gpointer user_data);
 void cc_rclone_cancel(RcRun *run);
 
 /* parse.c */
 GPtrArray *cc_parse_lsjson(const char *json, GError **error);
 GPtrArray *cc_parse_remotes(const char *text);
+GPtrArray *cc_parse_config_dump(const char *json, GError **error);
+gboolean cc_remote_needs_google_key(const Remote *remote);
+gboolean cc_validate_google_credentials(const char *client_id, const char *client_secret, GError **error);
+gboolean cc_parse_google_client_json(const char *text, char **client_id, char **client_secret, GError **error);
+gboolean cc_is_auth_error(const char *text);
+char *cc_redact_text(const char *text, const char *secret);
 void cc_remote_free(gpointer data);
 gboolean cc_parse_log_line(const char *line, RcLogLine *out);
 void cc_log_line_clear(RcLogLine *line);
@@ -187,5 +202,8 @@ const char *cc_preview_kind_label(PreviewKind kind);
 /* settings.c */
 char *cc_settings_load_rclone(void);
 gboolean cc_settings_save_rclone(const char *path);
+gboolean cc_settings_load_gdrive_credentials(char **client_id, char **client_secret);
+gboolean cc_settings_save_gdrive_credentials(const char *client_id, const char *client_secret);
+void cc_settings_forget_gdrive_credentials(void);
 
 #endif

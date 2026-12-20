@@ -1,5 +1,5 @@
-CloudCopy - How to install and run
-==================================
+CloudCopy 0.2.0 - How to install and run
+========================================
 
 CloudCopy is a native GTK3 desktop file manager for rclone (C11, GTK3,
 json-glib, Meson). It runs rclone as an asynchronous child process and never
@@ -70,7 +70,13 @@ To configure remotes, click "+ Add remote" in CloudCopy, or use rclone directly:
 - Delete always asks for confirmation.
 - New folder creates a folder in the active pane.
 - The transfer bar shows progress, speed, ETA and Cancel; Cancel stops rclone.
-- Errors show the message plus the captured rclone output.
+- Errors show the message plus the redacted rclone output.
+- For Google Drive or Google Photos, "+ Add remote" opens the guided wizard
+  that helps create and import your own Google OAuth client (see README FAQ
+  for oauth@rclone.com rate_limit_exceeded).
+- Existing Google Drive remotes using rclone's shared key show a "Shared key"
+  badge; right-click -> "Use my own Google key" to update and reconnect.
+- Expired Google sign-ins show a Reconnect dialog that runs rclone reconnect.
 
 6. Reports and screenshots
 --------------------------

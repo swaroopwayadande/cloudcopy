@@ -267,6 +267,8 @@ jobs:
     needs: [linux, windows]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download packages
         uses: actions/download-artifact@v4
         with:
@@ -286,7 +288,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release create "${GITHUB_REF_NAME}" dist/* \
-            --title "CloudCopy ${GITHUB_REF_NAME}" \
-            --generate-notes \
-            --verify-tag
+          NOTES_FILE="reports/releases/${GITHUB_REF_NAME}.md"
+          if [ -f "$NOTES_FILE" ]; then
+            gh release create "${GITHUB_REF_NAME}" dist/* \
+              --title "CloudCopy ${GITHUB_REF_NAME}" \
+              --notes-file "$NOTES_FILE" \
+              --verify-tag
+          else
+            gh release create "${GITHUB_REF_NAME}" dist/* \
+              --title "CloudCopy ${GITHUB_REF_NAME}" \
+              --generate-notes \
+              --verify-tag
+          fi

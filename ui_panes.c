@@ -329,7 +329,15 @@ static void on_load_exit(RcRun *run, gboolean cancelled, int exit_code, const ch
         }
         cc_set_status(app, "Could not open %s", display);
         gtk_label_set_text(GTK_LABEL(pane->summary_label), "Could not load folder");
-        cc_error_dialog_show(GTK_WINDOW(app->window), "Could not open location", msg, stderr_text);
+        if (!pane->is_local && pane->remote && cc_is_auth_error(stderr_text)) {
+            char *auth_msg = g_strdup_printf(
+                "rclone could not sign in to %s:. Your sign-in may have expired or been revoked. "
+                "Click Reconnect to sign in again.", pane->remote);
+            cc_reconnect_dialog_show(app, pane->remote, auth_msg, stderr_text);
+            g_free(auth_msg);
+        } else {
+            cc_error_dialog_show(GTK_WINDOW(app->window), "Could not open location", msg, stderr_text);
+        }
         g_free(msg);
         g_free(display);
         load_ctx_free(ctx);
@@ -875,14 +883,82 @@ static void populate_remote_rows(App *app)
         gtk_box_pack_start(GTK_BOX(row_box), icon, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(row_box), text, TRUE, TRUE, 0);
 
+        if (cc_remote_needs_google_key(r)) {
+            GtkWidget *badge = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+            gtk_style_context_add_class(gtk_widget_get_style_context(badge), "remote-warning-badge");
+            GtkWidget *warn = gtk_image_new_from_icon_name("dialog-warning-symbolic", GTK_ICON_SIZE_MENU);
+            GtkWidget *badge_label = gtk_label_new("Shared key");
+            gtk_widget_set_tooltip_text(badge,
+                "Uses rclone's shared Google key, which is rate-limited and being retired. "
+                "Right-click to use your own Google key.");
+            gtk_widget_set_valign(badge, GTK_ALIGN_CENTER);
+            gtk_box_pack_start(GTK_BOX(badge), warn, FALSE, FALSE, 0);
+            gtk_box_pack_start(GTK_BOX(badge), badge_label, FALSE, FALSE, 0);
+            gtk_box_pack_end(GTK_BOX(row_box), badge, FALSE, FALSE, 0);
+        }
+
         GtkWidget *row = gtk_list_box_row_new();
         gtk_container_add(GTK_CONTAINER(row), row_box);
         g_object_set_data_full(G_OBJECT(row), "remote", g_strdup(r->name), g_free);
-        char *tip = g_strdup_printf("%s (%s)", friendly, r->type && *r->type ? r->type : "remote");
+        char *tip;
+        if (cc_remote_needs_google_key(r))
+            tip = g_strdup_printf("%s (%s) — uses rclone's shared Google key. Right-click to use your own Google key.",
+                                  friendly, r->type && *r->type ? r->type : "remote");
+        else
+            tip = g_strdup_printf("%s (%s)", friendly, r->type && *r->type ? r->type : "remote");
         gtk_widget_set_tooltip_text(row, tip);
         g_free(tip);
         gtk_list_box_insert(GTK_LIST_BOX(app->remote_list), row, -1);
     }
+}
+
+static void on_use_own_key_activate(GtkMenuItem *item, gpointer user_data)
+{
+    (void)user_data;
+    App *app = g_object_get_data(G_OBJECT(item), "app");
+    const char *remote = g_object_get_data(G_OBJECT(item), "remote");
+    if (app && remote)
+        cc_gdrive_use_key_dialog_show(app, remote);
+}
+
+static void on_sidebar_menu_deactivate(GtkMenuShell *menu, gpointer user_data)
+{
+    (void)user_data;
+    gtk_widget_destroy(GTK_WIDGET(menu));
+}
+
+static gboolean on_remote_list_button_press(GtkWidget *widget, GdkEventButton *event, App *app)
+{
+    if (event->type != GDK_BUTTON_PRESS || event->button != 3)
+        return FALSE;
+    GtkListBoxRow *row = gtk_list_box_get_row_at_y(GTK_LIST_BOX(widget), (gint)event->y);
+    if (!row)
+        return FALSE;
+    const char *name = g_object_get_data(G_OBJECT(row), "remote");
+    if (!name || !app->remotes)
+        return FALSE;
+    gboolean needs_key = FALSE;
+    for (guint i = 0; i < app->remotes->len; i++) {
+        Remote *r = g_ptr_array_index(app->remotes, i);
+        if (g_strcmp0(r->name, name) == 0 && cc_remote_needs_google_key(r)) {
+            needs_key = TRUE;
+            break;
+        }
+    }
+    if (!needs_key)
+        return FALSE;
+
+    GtkWidget *menu = gtk_menu_new();
+    GtkWidget *item = gtk_menu_item_new_with_label("Use my own Google key");
+    g_object_set_data(G_OBJECT(item), "app", app);
+    g_object_set_data_full(G_OBJECT(item), "remote", g_strdup(name), g_free);
+    g_signal_connect(item, "activate", G_CALLBACK(on_use_own_key_activate), NULL);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+    gtk_widget_show_all(menu);
+    gtk_menu_attach_to_widget(GTK_MENU(menu), widget, NULL);
+    g_signal_connect(menu, "deactivate", G_CALLBACK(on_sidebar_menu_deactivate), NULL);
+    gtk_menu_popup_at_pointer(GTK_MENU(menu), (GdkEvent *)event);
+    return TRUE;
 }
 
 static gboolean remote_exists_in_list(GPtrArray *remotes, const char *name)
@@ -979,6 +1055,7 @@ GtkWidget *cc_sidebar_new(App *app)
     gtk_style_context_add_class(gtk_widget_get_style_context(app->remote_list), "remote-list");
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(app->remote_list), GTK_SELECTION_BROWSE);
     g_signal_connect(app->remote_list, "row-selected", G_CALLBACK(on_remote_row_selected), app);
+    g_signal_connect(app->remote_list, "button-press-event", G_CALLBACK(on_remote_list_button_press), app);
     GtkWidget *loading = placeholder_row_new("Loading remotes…");
     gtk_list_box_insert(GTK_LIST_BOX(app->remote_list), loading, -1);
 

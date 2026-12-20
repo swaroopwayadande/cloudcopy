@@ -1,6 +1,31 @@
 # CloudCopy Runtime Test Report
 
-## Environment
+## Version 0.2.0 update (2026-12-21)
+- Clean Meson/Ninja build of version **0.2.0** (`warning_level=2`) succeeded
+  with zero warnings.
+- Helper tests passed for:
+  - `rclone config dump` parsing, sorting, and shared-key detection;
+  - Google client ID/secret validation and `installed` JSON import;
+  - auth-error detection (`invalid_grant`, expired tokens, etc.);
+  - token/client-secret redaction;
+  - settings credential save/load/forget with `settings.ini` mode `0600`
+    and settings directory mode `0700`, preserving `rclone_path`.
+- rclone 1.60.1-DEV was tested directly: `RCLONE_DRIVE_CLIENT_ID` and
+  `RCLONE_DRIVE_CLIENT_SECRET` act as runtime overrides but are not persisted
+  by `config create`/`config update`; `config update … config_refresh_token=false`
+  persists credentials without starting OAuth.
+- New in 0.2.0: guided Google Drive/Google Photos wizard, JSON/manual OAuth
+  credential entry, port 53682 pre-flight, cancellable sign-in, partial
+  remote cleanup, friendly OAuth errors with redacted **Show details**,
+  `rclone lsd` verification, optional `0600` saved credentials and Forget
+  button, sidebar **Shared key** warning badge with **Use my own Google key**,
+  **Reconnect** dialog for invalid/expired listings, and `config dump`-based
+  remote discovery.
+- Not yet interactively re-tested in this environment: GUI click-through
+  (no display/Xvfb), live Google OAuth sign-in, and new screenshots for the
+  Google Drive dialogs. See `milestone-8-google-drive-wizard.md`.
+
+## Environment (original v0.1.0 runtime session)
 - OS: Linux (x86_64), X11 display `:1`
 - GTK: 3.24.49
 - json-glib: 1.10.6
