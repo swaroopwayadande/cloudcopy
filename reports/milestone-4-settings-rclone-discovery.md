@@ -32,4 +32,4 @@ With rclone on `PATH`, `/usr/bin/rclone` was detected and displayed in the
 status bar.
 
 ## Screenshot
-![Locate rclone](screenshots/rclone-picker.png)
+The rclone picker screenshot was removed because it exposed personal files from the author's home directory.

@@ -5,7 +5,7 @@
 
 #define CC_APP_ID "io.github.cloudcopy.CloudCopy"
 #define CC_APP_NAME "CloudCopy"
-#define CC_VERSION "0.2.0"
+#define CC_VERSION "0.2.1"
 
 typedef struct {
     char *name;
@@ -191,6 +191,9 @@ gboolean cc_validate_google_credentials(const char *client_id, const char *clien
 gboolean cc_parse_google_client_json(const char *text, char **client_id, char **client_secret, GError **error);
 gboolean cc_is_auth_error(const char *text);
 char *cc_redact_text(const char *text, const char *secret);
+/* Returns a friendly message (free with g_free) when text reports a disabled
+ * Google Drive/Photos API, optionally also the console enable URL. */
+char *cc_google_api_disabled_message(const char *text, char **url_out);
 void cc_remote_free(gpointer data);
 gboolean cc_parse_log_line(const char *line, RcLogLine *out);
 void cc_log_line_clear(RcLogLine *line);

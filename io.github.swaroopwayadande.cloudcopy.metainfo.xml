@@ -47,6 +47,17 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.1" date="2026-12-21">
+      <description>
+        <p>Maintenance release with quieter symlink handling, disabled-API recovery and broader sign-in error detection.</p>
+        <ul>
+          <li>Skip symlink warnings in listings, sync previews and transfers while keeping rclone's safe default skip behavior</li>
+          <li>Detect disabled Google Drive/Photos APIs with an Open API page button and wizard Retry without repeating sign-in</li>
+          <li>Show the Reconnect dialog for additional 401 and invalid-credentials errors</li>
+          <li>Remove the rclone picker screenshot that exposed personal files</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-21">
       <description>
         <p>Adds a guided Google Drive and Google Photos credential setup flow and improves rclone remote discovery and sign-in recovery.</p>

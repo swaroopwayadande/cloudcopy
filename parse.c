@@ -368,6 +368,9 @@ gboolean cc_is_auth_error(const char *text)
         "failed to refresh token",
         "401 unauthorized",
         "status 401",
+        "error 401",
+        "invalid credentials",
+        "autherror",
         "reauthenticate",
         "re-authenticate",
         NULL
@@ -429,6 +432,77 @@ char *cc_redact_text(const char *text, const char *secret)
         out = next;
     }
     return out;
+}
+
+char *cc_google_api_disabled_message(const char *text, char **url_out)
+{
+    if (url_out)
+        *url_out = NULL;
+    if (!text || !*text)
+        return NULL;
+    char *lower = g_ascii_strdown(text, -1);
+    gboolean mentions_api = strstr(lower, "has not been used in project") != NULL
+        || (strstr(lower, "disabled") != NULL &&
+            (strstr(lower, "google drive api") != NULL ||
+             strstr(lower, "photos library api") != NULL ||
+             strstr(lower, "photoslibrary.googleapis.com") != NULL ||
+             strstr(lower, "drive.googleapis.com") != NULL));
+    if (!mentions_api) {
+        g_free(lower);
+        return NULL;
+    }
+
+    gboolean photos = strstr(lower, "photos library") != NULL
+        || strstr(lower, "photoslibrary.googleapis.com") != NULL
+        || strstr(lower, "google photos api") != NULL;
+    char *project = NULL;
+    GRegex *proj_re = g_regex_new("project[ =:]+([A-Za-z0-9_-]+)", G_REGEX_CASELESS, 0, NULL);
+    if (proj_re) {
+        GMatchInfo *mi = NULL;
+        if (g_regex_match(proj_re, text, 0, &mi)) {
+            project = g_match_info_fetch(mi, 1);
+        }
+        if (mi)
+            g_match_info_free(mi);
+        g_regex_unref(proj_re);
+    }
+
+    char *url = NULL;
+    const char *url_start = strstr(text, "https://console.");
+    if (url_start) {
+        const char *end = url_start;
+        while (*end && !g_ascii_isspace(*end) && *end != ')' && *end != ']' &&
+               *end != '"' && *end != '\'' && *end != '<' && *end != '>')
+            end++;
+        if (end > url_start) {
+            while (end > url_start && (end[-1] == '.' || end[-1] == ',' || end[-1] == ';'))
+                end--;
+            url = g_strndup(url_start, (gsize)(end - url_start));
+        }
+    }
+    if (!url && project) {
+        const char *api = photos ? "photoslibrary.googleapis.com" : "drive.googleapis.com";
+        url = g_strdup_printf("https://console.cloud.google.com/apis/api/%s?project=%s", api, project);
+    }
+
+    const char *api_label = photos ? "Google Photos Library API" : "Google Drive API";
+    char *msg;
+    if (project && *project) {
+        msg = g_strdup_printf(
+            "%s is not enabled for Google Cloud project %s. Enable it, wait about a minute for Google to propagate the change, then try again.",
+            api_label, project);
+    } else {
+        msg = g_strdup_printf(
+            "%s is not enabled for this Google Cloud project. Enable it, wait about a minute for Google to propagate the change, then try again.",
+            api_label);
+    }
+    g_free(project);
+    g_free(lower);
+    if (url_out)
+        *url_out = url;
+    else
+        g_free(url);
+    return msg;
 }
 
 const char *cc_backend_label(const char *type)

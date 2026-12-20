@@ -1,4 +1,4 @@
-CloudCopy 0.2.0 - How to install and run
+CloudCopy 0.2.1 - How to install and run
 ========================================
 
 CloudCopy is a native GTK3 desktop file manager for rclone (C11, GTK3,
@@ -67,6 +67,7 @@ To configure remotes, click "+ Add remote" in CloudCopy, or use rclone directly:
 - Select items in one pane and click Copy or Move to send them to the other pane.
 - Sync... previews changes with a dry run first (Upload / Update / Delete);
   deletions are shown with a red warning and nothing runs until you confirm.
+  Symlinks are skipped safely by default without warning noise.
 - Delete always asks for confirmation.
 - New folder creates a folder in the active pane.
 - The transfer bar shows progress, speed, ETA and Cancel; Cancel stops rclone.
@@ -77,6 +78,8 @@ To configure remotes, click "+ Add remote" in CloudCopy, or use rclone directly:
 - Existing Google Drive remotes using rclone's shared key show a "Shared key"
   badge; right-click -> "Use my own Google key" to update and reconnect.
 - Expired Google sign-ins show a Reconnect dialog that runs rclone reconnect.
+- Disabled Google Drive/Photos APIs are detected with an Open API page button;
+  after enabling the API, the wizard Retry button verifies without signing in again.
 
 6. Reports and screenshots
 --------------------------

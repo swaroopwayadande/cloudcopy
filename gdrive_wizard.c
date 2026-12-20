@@ -172,6 +172,10 @@ static char *friendly_oauth_error(const char *stderr_text, int exit_code, const 
         "no refresh token", "failed to refresh token", "couldn't fetch token", "cannot fetch token", NULL
     };
 
+    char *api_msg = cc_google_api_disabled_message(stderr_text, NULL);
+    if (api_msg)
+        return api_msg;
+
     if (contains_any_ci(stderr_text, access_denied))
         return g_strdup("Google sign-in was cancelled or access was denied (access_denied). "
                         "If Google says the app is blocked, add your Google account as a test user in "
@@ -440,6 +444,10 @@ typedef struct {
     GtkWidget *verify_success_label;
     GtkWidget *verify_error_label;
     GtkWidget *verify_details_view;
+    GtkWidget *verify_note_label;
+    GtkWidget *verify_open_api_button;
+    char *verify_api_url;
+    gboolean verify_keep_remote;
     VerifyState verify_state;
 
     char *remote_name;
@@ -470,6 +478,7 @@ static void wizard_free(GdriveWizard *ctx)
     g_free(ctx->remote_name);
     g_free(ctx->pending_error_message);
     g_free(ctx->pending_error_details);
+    g_free(ctx->verify_api_url);
     g_free(ctx);
 }
 
@@ -479,6 +488,21 @@ static void on_port_retry_clicked(GtkButton *button, gpointer data)
 {
     (void)button;
     refresh_port_status(data);
+}
+
+static void on_open_verify_api_clicked(GtkButton *button, GdriveWizard *ctx)
+{
+    (void)button;
+    if (!ctx || !ctx->verify_api_url || !*ctx->verify_api_url)
+        return;
+    GError *error = NULL;
+    if (!gtk_show_uri_on_window(GTK_WINDOW(ctx->dialog), ctx->verify_api_url, GDK_CURRENT_TIME, &error)) {
+        char *msg = g_strdup_printf("Could not open the browser: %s",
+                                    error ? error->message : "unknown error");
+        set_label_text(ctx->verify_error_label, msg);
+        g_free(msg);
+        g_clear_error(&error);
+    }
 }
 
 static void on_open_page_clicked(GtkButton *button, GdriveWizard *ctx)
@@ -849,11 +873,16 @@ static GtkWidget *build_verify_page(GdriveWizard *ctx)
     gtk_box_pack_start(GTK_BOX(error_page), err_row, FALSE, FALSE, 0);
     ctx->verify_error_label = wrapped_label_new("", "dialog-message", 60);
     gtk_box_pack_start(GTK_BOX(error_page), ctx->verify_error_label, FALSE, FALSE, 0);
+    ctx->verify_open_api_button = gtk_button_new_with_label("Open API page");
+    gtk_widget_set_halign(ctx->verify_open_api_button, GTK_ALIGN_START);
+    g_signal_connect(ctx->verify_open_api_button, "clicked", G_CALLBACK(on_open_verify_api_clicked), ctx);
+    gtk_box_pack_start(GTK_BOX(error_page), ctx->verify_open_api_button, FALSE, FALSE, 0);
     GtkWidget *verify_details = details_expander_new(&ctx->verify_details_view);
     gtk_box_pack_start(GTK_BOX(error_page), verify_details, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(error_page), wrapped_label_new(
+    ctx->verify_note_label = wrapped_label_new(
         "The new remote was removed to keep rclone's config clean. Fix the issue above, then click Retry.",
-        "dialog-note", 60), FALSE, FALSE, 0);
+        "dialog-note", 60);
+    gtk_box_pack_start(GTK_BOX(error_page), ctx->verify_note_label, FALSE, FALSE, 0);
 
     gtk_stack_add_named(GTK_STACK(ctx->verify_stack), waiting, "waiting");
     gtk_stack_add_named(GTK_STACK(ctx->verify_stack), success, "success");
@@ -992,6 +1021,9 @@ static void start_config_create(GdriveWizard *ctx)
      * cc_redact_text() so the secret is never logged. */
     ctx->run_stage = WIZ_RUN_CREATE;
     ctx->cancel_requested = FALSE;
+    ctx->verify_keep_remote = FALSE;
+    g_clear_pointer(&ctx->verify_api_url, g_free);
+    set_widget_visible(ctx->verify_open_api_button, FALSE);
     ctx->signin_state = SIGNIN_WAITING;
     set_label_text(ctx->signin_status_label, "Waiting for browser sign-in…");
     set_widget_visible(ctx->signin_spinner, TRUE);
@@ -1023,6 +1055,7 @@ static void start_verify(GdriveWizard *ctx)
         return;
     ctx->run_stage = WIZ_RUN_VERIFY;
     ctx->verify_state = VERIFY_WAITING;
+    set_widget_visible(ctx->verify_open_api_button, FALSE);
     char *status = g_strdup_printf("Verifying %s: …", ctx->remote_name);
     set_label_text(ctx->verify_status_label, status);
     g_free(status);
@@ -1049,6 +1082,7 @@ static void start_cleanup(GdriveWizard *ctx, CleanupAfter after, char *message, 
 
     if (ctx->page == WIZ_PAGE_VERIFY) {
         set_label_text(ctx->verify_status_label, "Cleaning up the failed remote…");
+        set_widget_visible(ctx->verify_open_api_button, FALSE);
         gtk_stack_set_visible_child_name(GTK_STACK(ctx->verify_stack), "waiting");
         set_widget_visible(ctx->verify_spinner, TRUE);
         gtk_spinner_start(GTK_SPINNER(ctx->verify_spinner));
@@ -1120,8 +1154,12 @@ static void on_wizard_exit(RcRun *run, gboolean cancelled, int exit_code, const 
             wizard_go_to_page(ctx, WIZ_PAGE_SIGNIN);
         } else {
             ctx->verify_state = VERIFY_ERROR;
+            ctx->verify_keep_remote = FALSE;
+            set_widget_visible(ctx->verify_open_api_button, FALSE);
             set_label_text(ctx->verify_error_label, msg);
             set_details_text(ctx->verify_details_view, details);
+            set_label_text(ctx->verify_note_label,
+                           "The new remote was removed to keep rclone's config clean. Fix the issue above, then click Retry.");
             gtk_spinner_stop(GTK_SPINNER(ctx->verify_spinner));
             set_widget_visible(ctx->verify_spinner, FALSE);
             wizard_go_to_page(ctx, WIZ_PAGE_VERIFY);
@@ -1154,6 +1192,33 @@ static void on_wizard_exit(RcRun *run, gboolean cancelled, int exit_code, const 
             return;
         }
         char *details = cc_redact_text(stderr_text, ctx->client_secret);
+        char *api_url = NULL;
+        char *api_msg = cc_google_api_disabled_message(stderr_text, &api_url);
+        if (!api_msg)
+            api_msg = cc_google_api_disabled_message(details, &api_url);
+        if (api_msg) {
+            ctx->run_stage = WIZ_RUN_NONE;
+            ctx->verify_state = VERIFY_ERROR;
+            ctx->verify_keep_remote = TRUE;
+            g_free(ctx->verify_api_url);
+            ctx->verify_api_url = api_url;
+            api_url = NULL;
+            set_label_text(ctx->verify_error_label, api_msg);
+            set_details_text(ctx->verify_details_view, details);
+            set_widget_visible(ctx->verify_open_api_button, TRUE);
+            set_label_text(ctx->verify_note_label,
+                           "The remote was saved with your sign-in. Enable the API, wait about a minute, then click Retry to verify again.");
+            gtk_spinner_stop(GTK_SPINNER(ctx->verify_spinner));
+            set_widget_visible(ctx->verify_spinner, FALSE);
+            wizard_go_to_page(ctx, WIZ_PAGE_VERIFY);
+            cc_refresh_remotes(ctx->app, ctx->remote_name);
+            g_free(api_msg);
+            g_free(api_url);
+            g_free(details);
+            return;
+        }
+        g_free(api_url);
+        g_free(api_msg);
         char *msg = friendly_oauth_error(stderr_text, exit_code, ctx->client_secret);
         start_cleanup(ctx, CLEANUP_SHOW_VERIFY_ERROR, msg, details);
         return;
@@ -1300,7 +1365,10 @@ static void on_wizard_next(GdriveWizard *ctx)
             GtkWidget *dialog = ctx->dialog;
             gtk_widget_destroy(dialog);
         } else if (ctx->run_stage == WIZ_RUN_NONE && ctx->verify_state == VERIFY_ERROR) {
-            retry_wizard_signin(ctx);
+            if (ctx->verify_keep_remote)
+                start_verify(ctx);
+            else
+                retry_wizard_signin(ctx);
         }
         break;
     }
@@ -1449,6 +1517,7 @@ void cc_gdrive_wizard_show(App *app, const char *type, const char *suggested_nam
     gtk_stack_set_visible_child_name(GTK_STACK(ctx->verify_stack), "waiting");
     set_widget_visible(ctx->signin_spinner, FALSE);
     set_widget_visible(ctx->verify_spinner, FALSE);
+    set_widget_visible(ctx->verify_open_api_button, FALSE);
     set_widget_visible(ctx->port_retry_button, FALSE);
     wizard_go_to_page(ctx, WIZ_PAGE_WHY);
 }

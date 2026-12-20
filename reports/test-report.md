@@ -1,5 +1,22 @@
 # CloudCopy Runtime Test Report
 
+## Version 0.2.1 update (2026-12-21)
+- Clean Meson/Ninja build of version **0.2.1** (`warning_level=2`) succeeded
+  with zero warnings.
+- Helper tests passed for existing coverage plus:
+  - disabled Google Drive API and Photos Library API message detection,
+    Google Cloud project extraction, and console enable-URL handling;
+  - additional auth-error detection (`Error 401`, `invalid credentials`).
+- Direct rclone 1.60.1-DEV checks confirmed `--skip-links` is accepted by
+  `lsjson`, `copy`, `move`, and `sync`; local symlinks are skipped with zero
+  symlink warnings in listing, dry-run preview, and transfer commands.
+- `appstreamcli validate --no-net io.github.swaroopwayadande.cloudcopy.metainfo.xml`
+  and `desktop-file-validate cloudcopy.desktop` passed.
+- Removed `reports/screenshots/rclone-picker.png` and its references because
+  the picker showed personal files.
+- Still not interactively re-tested here: GUI click-through for the API
+  disabled dialog/wizard Retry path and live Google OAuth sign-in.
+
 ## Version 0.2.0 update (2026-12-21)
 - Clean Meson/Ninja build of version **0.2.0** (`warning_level=2`) succeeded
   with zero warnings.
@@ -83,4 +100,3 @@
 - `screenshots/error-dialog.png`
 - `screenshots/about-dialog.png`
 - `screenshots/new-folder.png`
-- `screenshots/rclone-picker.png`

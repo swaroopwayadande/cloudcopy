@@ -409,7 +409,7 @@ void cc_pane_navigate(Pane *pane, const char *path)
     ctx->seq = seq;
 
     char *target = cc_pane_display_path(pane);
-    const char *args[] = { "lsjson", target, NULL };
+    const char *args[] = { "lsjson", target, "--skip-links", NULL };
     pane->load_run = cc_rclone_run(app, args, on_load_line, on_load_exit, ctx);
     g_free(target);
 }

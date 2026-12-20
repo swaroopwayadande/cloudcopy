@@ -86,6 +86,22 @@ static void on_error_response(GtkDialog *dialog, gint response, gpointer data)
     gtk_widget_destroy(GTK_WIDGET(dialog));
 }
 
+static void on_open_api_page_clicked(GtkButton *button, gpointer data)
+{
+    (void)data;
+    const char *url = g_object_get_data(G_OBJECT(button), "url");
+    if (!url || !*url)
+        return;
+    GtkWidget *top = gtk_widget_get_toplevel(GTK_WIDGET(button));
+    if (!top || !GTK_IS_WINDOW(top))
+        return;
+    GError *error = NULL;
+    if (!gtk_show_uri_on_window(GTK_WINDOW(top), url, GDK_CURRENT_TIME, &error)) {
+        g_warning("Could not open browser: %s", error ? error->message : "unknown error");
+        g_clear_error(&error);
+    }
+}
+
 void cc_error_dialog_show(GtkWindow *parent, const char *title, const char *message, const char *details)
 {
     GtkWidget *dialog = gtk_dialog_new_with_buttons(title ? title : "Error", parent,
@@ -110,7 +126,12 @@ void cc_error_dialog_show(GtkWindow *parent, const char *title, const char *mess
     GtkWidget *title_label = gtk_label_new(title ? title : "Something went wrong");
     gtk_style_context_add_class(gtk_widget_get_style_context(title_label), "dialog-title");
     gtk_label_set_xalign(GTK_LABEL(title_label), 0.0f);
-    char *redacted_msg = cc_redact_text(message ? message : "", NULL);
+    char *api_url = NULL;
+    char *api_msg = cc_google_api_disabled_message(message, &api_url);
+    if (!api_msg && details && *details)
+        api_msg = cc_google_api_disabled_message(details, &api_url);
+    char *redacted_msg = cc_redact_text(api_msg ? api_msg : (message ? message : ""), NULL);
+    g_free(api_msg);
     char *msg_text = valid_utf8(redacted_msg);
     g_free(redacted_msg);
     GtkWidget *message_label = gtk_label_new(msg_text);
@@ -125,6 +146,16 @@ void cc_error_dialog_show(GtkWindow *parent, const char *title, const char *mess
     gtk_box_pack_start(GTK_BOX(head), icon, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(head), head_text, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(box), head, FALSE, FALSE, 0);
+
+    if (api_url && *api_url) {
+        GtkWidget *open_btn = gtk_button_new_with_label("Open API page");
+        gtk_widget_set_halign(open_btn, GTK_ALIGN_START);
+        g_object_set_data_full(G_OBJECT(open_btn), "url", api_url, g_free);
+        api_url = NULL;
+        g_signal_connect(open_btn, "clicked", G_CALLBACK(on_open_api_page_clicked), NULL);
+        gtk_box_pack_start(GTK_BOX(box), open_btn, FALSE, FALSE, 0);
+    }
+    g_free(api_url);
 
     if (details && *details) {
         char *redacted = cc_redact_text(details, NULL);

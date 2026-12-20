@@ -61,13 +61,13 @@ CloudCopy does not mount remotes, schedule or automate jobs, or preview files in
 | --- | --- |
 | ![Add a remote dialog with the remote name mynew, the type Local folder, and a note that credentials are saved by rclone](reports/screenshots/add-remote.png) | ![Copy failed error dialog showing a permission denied message and the captured rclone output in JSON](reports/screenshots/error-dialog.png) |
 
-| About dialog | New folder | Locate rclone |
-| --- | --- | --- |
-| ![About CloudCopy dialog showing version 0.1.0 and the MIT license note](reports/screenshots/about-dialog.png) | ![New folder dialog with a folder name field for localtest:pdst](reports/screenshots/new-folder.png) | ![Locate the rclone executable file picker with a file list and a Use this file button](reports/screenshots/rclone-picker.png) |
+| About dialog | New folder |
+| --- | --- |
+| ![About CloudCopy dialog showing version 0.1.0 and the MIT license note](reports/screenshots/about-dialog.png) | ![New folder dialog with a folder name field for localtest:pdst](reports/screenshots/new-folder.png) |
 
 More screenshots are in [`reports/screenshots/`](reports/screenshots/).
 
-**Screenshot notes:** the captures above predate the Google Drive credential flow and the 0.2.0 version bump (for example, the About screenshot shows 0.1.0). New screenshots should be captured on a desktop with rclone and a test Google account — never with real credentials visible: `gdrive-wizard-why.png`, `gdrive-wizard-steps.png`, `gdrive-wizard-credentials.png`, `gdrive-wizard-port.png`, `gdrive-wizard-signin.png`, `gdrive-wizard-verify.png`, `gdrive-use-key.png`, and `gdrive-reconnect.png`. Use dummy client IDs/secrets and blur or replace account details in the sign-in screenshots.
+**Screenshot notes:** the captures above predate the Google Drive credential flow and the 0.2.x version bump (for example, the About screenshot shows 0.1.0). New screenshots should be captured on a desktop with rclone and a test Google account — never with real credentials visible: `gdrive-wizard-why.png`, `gdrive-wizard-steps.png`, `gdrive-wizard-credentials.png`, `gdrive-wizard-port.png`, `gdrive-wizard-signin.png`, `gdrive-wizard-verify.png`, `gdrive-use-key.png`, and `gdrive-reconnect.png`. Use dummy client IDs/secrets and blur or replace account details in the sign-in screenshots.
 
 ## Requirements
 
@@ -107,12 +107,12 @@ pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-meson \
 
 ## Install
 
-Pre-built packages are attached to the [`v0.2.0` release](../../releases/tag/v0.2.0); see [`reports/releases/v0.2.0.md`](reports/releases/v0.2.0.md) for the new features in this update:
+Pre-built packages are attached to the [`v0.2.1` release](../../releases/tag/v0.2.1); see [`reports/releases/v0.2.1.md`](reports/releases/v0.2.1.md) for the fixes in this update and [`reports/releases/v0.2.0.md`](reports/releases/v0.2.0.md) for the Google Drive setup wizard introduced in 0.2.0:
 
-- **Linux (Debian/Ubuntu, amd64):** [`cloudcopy_0.2.0_amd64.deb`](../../releases/download/v0.2.0/cloudcopy_0.2.0_amd64.deb) — install with `sudo apt install ./cloudcopy_0.2.0_amd64.deb`.
-- **Windows (x64, MSYS2):** [`cloudcopy-windows-x64.zip`](../../releases/download/v0.2.0/cloudcopy-windows-x64.zip) — extract and run `cloudcopy.cmd`.
-- **Linux install-tree tarball:** [`cloudcopy-0.2.0.tar.gz`](../../releases/download/v0.2.0/cloudcopy-0.2.0.tar.gz).
-- **Checksums:** [`SHA256SUMS`](../../releases/download/v0.2.0/SHA256SUMS).
+- **Linux (Debian/Ubuntu, amd64):** [`cloudcopy_0.2.1_amd64.deb`](../../releases/download/v0.2.1/cloudcopy_0.2.1_amd64.deb) — install with `sudo apt install ./cloudcopy_0.2.1_amd64.deb`.
+- **Windows (x64, MSYS2):** [`cloudcopy-windows-x64.zip`](../../releases/download/v0.2.1/cloudcopy-windows-x64.zip) — extract and run `cloudcopy.cmd`.
+- **Linux install-tree tarball:** [`cloudcopy-0.2.1.tar.gz`](../../releases/download/v0.2.1/cloudcopy-0.2.1.tar.gz).
+- **Checksums:** [`SHA256SUMS`](../../releases/download/v0.2.1/SHA256SUMS).
 
 rclone must be installed separately. Make sure it is on your `PATH`, or select its executable in CloudCopy's file picker. The `.deb` package recommends rclone.
 
@@ -158,7 +158,7 @@ Settings file:
 - **Panes** — double-click a folder to open it; use the Up button or type a path in the path bar. The right pane accepts `remote:path` (and switches remotes when the remote name is known). The left pane accepts absolute paths and `~`.
 - **Active pane** — the pane you last clicked/typed in is highlighted. Copy/Move use the active pane's selection and the other pane as destination; Sync syncs the active pane's folder to the other pane.
 - **Copy / Move** — select one or more items, then click Copy or Move. Directories are transferred to `DST/name` so the folder name is preserved.
-- **Sync…** — runs `rclone sync SRC DST --dry-run -v --use-json-log` and checks the destination, then shows a preview listing every Upload, Update, and Delete. Deletions show a red warning. Nothing is synced until you confirm.
+- **Sync…** — runs `rclone sync SRC DST --dry-run -v --use-json-log --skip-links` and checks the destination, then shows a preview listing every Upload, Update, and Delete. Deletions show a red warning. Nothing is synced until you confirm. Symlinks are skipped (not followed) by default without warning noise.
 - **Delete** — always asks for confirmation; lists the affected items and warns that deletion cannot be undone.
 - **New folder** — creates a folder in the active pane with `rclone mkdir`.
 - **Refresh** — reloads the local pane, remote list, and selected remote; also re-runs rclone discovery if rclone went missing.
@@ -186,9 +186,10 @@ run.txt         Quick install-and-run guide
 The [`reports/`](reports/) folder contains:
 
 - `README.md` — report index
-- `milestone-1-ui-shell.md` … `milestone-8-google-drive-wizard.md` — milestone reports
-- `releases/v0.2.0.md` — release notes for the version 0.2.0 update (used by the release workflow)
-- `test-report.md` — runtime verification results and 0.2.0 helper-test notes
+- `milestone-1-ui-shell.md` … `milestone-9-v0.2.1-fixes.md` — milestone reports
+- `releases/v0.2.1.md` — release notes for the version 0.2.1 update (used by the release workflow)
+- `releases/v0.2.0.md` — release notes for version 0.2.0
+- `test-report.md` — runtime verification results and 0.2.1 helper-test notes
 - `run.txt` — install and run instructions
 - `screenshots/` — captured application screens
 
@@ -227,7 +228,7 @@ If a remote's sign-in expires later (`invalid_grant` or token refresh failures),
 
 ### Is Sync safe?
 
-CloudCopy runs `rclone sync SRC DST --dry-run -v --use-json-log` first and shows every Upload, Update and Delete; deletions are highlighted in red and nothing syncs until you confirm. Delete actions always ask for confirmation, and deleted files and folders are permanently removed (`deletefile` / `purge`) and cannot be undone. A running transfer can be cancelled, which terminates the rclone child process.
+CloudCopy runs `rclone sync SRC DST --dry-run -v --use-json-log --skip-links` first and shows every Upload, Update and Delete; symlinks are skipped safely without warning noise; deletions are highlighted in red and nothing syncs until you confirm. Delete actions always ask for confirmation, and deleted files and folders are permanently removed (`deletefile` / `purge`) and cannot be undone. A running transfer can be cancelled, which terminates the rclone child process.
 
 ### Does it support mounting remotes?
 

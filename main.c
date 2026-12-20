@@ -839,7 +839,7 @@ static void transfer_start_next(Transfer *t)
     }
 
     JobItem *it = g_ptr_array_index(t->items, t->index);
-    const char *args[10];
+    const char *args[12];
     guint argc = 0;
 
     if (g_strcmp0(it->op, "copy") == 0 || g_strcmp0(it->op, "move") == 0 || g_strcmp0(it->op, "sync") == 0) {
@@ -851,6 +851,7 @@ static void transfer_start_next(Transfer *t)
         args[argc++] = "1s";
         args[argc++] = "--stats-log-level";
         args[argc++] = "NOTICE";
+        args[argc++] = "--skip-links";
         args[argc++] = NULL;
     } else if (g_strcmp0(it->op, "delete") == 0) {
         args[argc++] = it->is_dir ? "purge" : "deletefile";
@@ -998,7 +999,7 @@ static void on_preview_exit(RcRun *run, gboolean cancelled, int exit_code, const
         }
         ctx->stage = 2;
         cc_set_status(app, "Checking destination for sync preview…");
-        const char *args[] = { "lsjson", ctx->dst_arg, "-R", "--files-only", NULL };
+        const char *args[] = { "lsjson", ctx->dst_arg, "-R", "--files-only", "--skip-links", NULL };
         ctx->run = cc_rclone_run(app, args, on_preview_line, on_preview_exit, ctx);
         return;
     }
@@ -1296,7 +1297,7 @@ static void on_sync_clicked(GtkButton *button, App *app)
     ctx->stage = 1;
     app->preview_ctx = ctx;
     cc_set_status(app, "Preparing sync preview…");
-    const char *args[] = { "sync", ctx->src_arg, ctx->dst_arg, "--dry-run", "-v", "--use-json-log", NULL };
+    const char *args[] = { "sync", ctx->src_arg, ctx->dst_arg, "--dry-run", "-v", "--use-json-log", "--skip-links", NULL };
     ctx->run = cc_rclone_run(app, args, on_preview_line, on_preview_exit, ctx);
 }
 
