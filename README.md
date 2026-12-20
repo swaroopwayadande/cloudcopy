@@ -1,4 +1,6 @@
-# CloudCopy
+# CloudCopy — a native GTK3 GUI for rclone
+
+CloudCopy is a native GTK3 rclone GUI and two-pane file manager for Linux and Windows (MSYS2), written in C.
 
 **A native GTK3 desktop file manager for [rclone](https://rclone.org/) — browse, copy, move, sync, and manage local files and cloud remotes from a clean two-pane window.**
 
@@ -6,7 +8,7 @@ CloudCopy is written in C11 with GTK3, GLib/GIO, and json-glib. It talks to `rcl
 
 > Graphical interface for rclone, MIT licensed, not affiliated with rclone.
 
-![CloudCopy main window](reports/screenshots/main-window.png)
+![CloudCopy main window with a remote sidebar and two file panes: local files in the left pane and the localtest:pdst remote in the right pane](reports/screenshots/main-window.png)
 
 ## Features
 
@@ -22,15 +24,44 @@ CloudCopy is written in C11 with GTK3, GLib/GIO, and json-glib. It talks to `rcl
 - **Smart rclone lookup** — saved setting → `PATH` → file picker; the chosen path is saved in CloudCopy's config file.
 - **Native desktop feel** — custom Cairo logo, clean light theme, header bar, status bar, keyboard-friendly path entry, double-click navigation, multi-select.
 
+## Why CloudCopy?
+
+CloudCopy is a focused, native desktop front end for rclone. It is not the only rclone GUI: the table below compares it with three other tools, based on their official GitHub repositories and READMEs.
+
+| | CloudCopy | [Rclone Browser](https://github.com/kapitainsky/RcloneBrowser) | [Rclone UI](https://github.com/rclone/rclone-ui) | [RClone Manager](https://github.com/Zarestia-Dev/rclone-manager) |
+| --- | --- | --- | --- | --- |
+| Language / toolkit | C11, GTK3 | C++, Qt 5 | Go + Wails v3, React/TypeScript UI | Angular + Tauri (Rust) |
+| License | MIT | MIT | Apache-2.0 | GPL-3.0 |
+| Platforms | Linux, Windows (MSYS2) | Linux, Windows, macOS, BSD family | Linux, Windows, macOS | Linux, Windows, macOS, Android (Beta) |
+| Talks to rclone via | `GSubprocess` argv array (CLI child process; no shell, no `rcd`) | rclone CLI subprocesses (`QProcess`) | Embedded rclone library (in-process) | `rclone rcd` daemon (RC API) |
+| Dry-run sync preview | Preview dialog from `sync --dry-run`; deletions highlighted, confirmation required | Dry-run option (`--dry-run`); no separate preview dialog | Preview (dry run) option; results shown in History | Dry-run toggle; wizard preview reports what would change |
+| Mounting | — | Yes (`rclone mount`) | Yes | Yes (mount and serve) |
+| Scheduling / automation | — | Saved tasks (run manually) | Schedules (cron) and folder watchers | Visual workflows with cron triggers and folder watchers |
+| File preview | — | Media streaming in an external player | Yes (photos, videos, PDFs, documents, text) | Yes (videos, images, PDFs, audio, text) |
+
+### Where other tools are stronger
+
+CloudCopy does not mount remotes, schedule or automate jobs, or preview files inside the window, and it does not support macOS. Rclone Browser, Rclone UI and RClone Manager all support mounting and run on macOS; Rclone Browser also covers the BSD family. Rclone Browser offers saved tasks, multiple tabs and drag-and-drop. Rclone UI adds cron schedules, folder watchers and in-app file previews. RClone Manager adds node-based workflows, mount-and-serve controls, inline file previews and an Android beta. CloudCopy's scope is deliberately narrower: two panes, copy/move/sync/delete/new folder, and a required sync preview before anything is changed.
+
+### Which one should I use?
+
+- **Choose CloudCopy if** you want a small MIT-licensed C11/GTK3 two-pane file manager for Linux or Windows, and you value a sync flow that always previews uploads, updates and deletions before running.
+- **Choose Rclone Browser if** you want a Qt GUI with macOS and BSD support, saved tasks, tabs, drag-and-drop and mounting.
+- **Choose Rclone UI or RClone Manager if** you need mounting, schedules or workflows, and in-app file previews (Rclone UI is Apache-2.0, built with Go/Wails; RClone Manager is GPL-3.0, built with Angular/Tauri, with an Android beta).
+
 ## Screenshots
 
 | Sync preview | Delete confirmation |
 | --- | --- |
-| ![Sync preview](reports/screenshots/sync-preview.png) | ![Delete confirmation](reports/screenshots/delete-confirm.png) |
+| ![Sync preview dialog listing 1 upload, 2 updates and 3 deletes from localtest:pdst to /tmp/opencode/rc/psrc, with a red warning that 3 items will be permanently deleted](reports/screenshots/sync-preview.png) | ![Delete confirmation dialog asking to permanently delete the folder newfolder from localtest:pdst, with a red warning that the action cannot be undone](reports/screenshots/delete-confirm.png) |
 
 | Add remote | Error details |
 | --- | --- |
-| ![Add remote](reports/screenshots/add-remote.png) | ![Error dialog](reports/screenshots/error-dialog.png) |
+| ![Add a remote dialog with the remote name mynew, the type Local folder, and a note that credentials are saved by rclone](reports/screenshots/add-remote.png) | ![Copy failed error dialog showing a permission denied message and the captured rclone output in JSON](reports/screenshots/error-dialog.png) |
+
+| About dialog | New folder | Locate rclone |
+| --- | --- | --- |
+| ![About CloudCopy dialog showing version 0.1.0 and the MIT license note](reports/screenshots/about-dialog.png) | ![New folder dialog with a folder name field for localtest:pdst](reports/screenshots/new-folder.png) | ![Locate the rclone executable file picker with a file list and a Use this file button](reports/screenshots/rclone-picker.png) |
 
 More screenshots are in [`reports/screenshots/`](reports/screenshots/).
 
@@ -143,6 +174,47 @@ The [`reports/`](reports/) folder contains:
 - `test-report.md` — runtime verification results
 - `run.txt` — install and run instructions
 - `screenshots/` — captured application screens
+
+## FAQ
+
+### Is CloudCopy an official rclone GUI?
+
+No. CloudCopy is an independent, MIT-licensed project and is not affiliated with rclone. rclone is a separate open-source project by Nick Craig-Wood and contributors.
+
+### Do I need rclone installed, and how does CloudCopy find it?
+
+Yes. CloudCopy looks for rclone in this order: the path saved in its settings file, then `rclone` on your `PATH`, and finally a file picker if neither works. The chosen path is saved to `~/.config/cloudcopy/settings.ini` on Linux (the GLib user config directory on Windows, typically `%APPDATA%\cloudcopy\settings.ini`).
+
+### Does it work on Windows?
+
+Yes, through MSYS2 / MINGW64. The Requirements and Build sections include the MSYS2 package command, and the executable is `build/cloudcopy.exe`.
+
+### Which cloud providers does it support?
+
+Any remote configured in rclone. The sidebar is built from `rclone listremotes --long`, and `+ Add remote` runs `rclone config create NAME TYPE`; providers that need an account open your browser for sign-in.
+
+### Is Sync safe?
+
+CloudCopy runs `rclone sync SRC DST --dry-run -v --use-json-log` first and shows every Upload, Update and Delete; deletions are highlighted in red and nothing syncs until you confirm. Delete actions always ask for confirmation, and deleted files and folders are permanently removed (`deletefile` / `purge`) and cannot be undone. A running transfer can be cancelled, which terminates the rclone child process.
+
+### Does it support mounting remotes?
+
+No. CloudCopy has no mount or unmount feature; it browses remotes in the right pane and supports copy, move, sync, delete and new folder.
+
+### How do I build it?
+
+Install the dependencies listed under Requirements, then run:
+
+```bash
+meson setup build
+ninja -C build
+```
+
+The executable is `build/cloudcopy` (`build/cloudcopy.exe` on Windows).
+
+### How do I report a bug?
+
+Open an issue on the [issue tracker](../../issues). Include your OS, the CloudCopy version (shown in the About dialog), your rclone version, and the rclone output from any error dialog.
 
 ## License
 
