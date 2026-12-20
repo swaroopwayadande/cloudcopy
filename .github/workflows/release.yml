@@ -1,0 +1,292 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential meson ninja-build \
+            libgtk-3-dev libjson-glib-dev \
+            desktop-file-utils appstream
+
+      - name: Validate packaging metadata
+        run: |
+          desktop-file-validate cloudcopy.desktop
+          appstreamcli validate --no-net io.github.swaroopwayadande.cloudcopy.metainfo.xml
+
+      - name: Build and stage
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n "s/^  version: '\([^']*\)',/\1/p" meson.build)
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$VERSION" ] || [ "$VERSION" != "$TAG_VERSION" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match meson version '${VERSION}'"
+            exit 1
+          fi
+          meson setup build --prefix=/usr --buildtype=release
+          ninja -C build
+          DESTDIR="$PWD/stage" meson install -C build --no-rebuild
+          find stage -type f -o -type l | sort
+
+      - name: Build .deb and .tar.gz
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n "s/^  version: '\([^']*\)',/\1/p" meson.build)
+
+          mkdir -p "cloudcopy-${VERSION}"
+          cp -a stage/usr "cloudcopy-${VERSION}/"
+          cp README.md LICENSE "cloudcopy-${VERSION}/"
+          tar -czf "cloudcopy-${VERSION}.tar.gz" "cloudcopy-${VERSION}"
+
+          debroot="$PWD/debroot"
+          rm -rf "$debroot"
+          mkdir -p "$debroot/DEBIAN" "$debroot/usr/share/doc/cloudcopy"
+          cp -a stage/usr "$debroot/"
+          cp LICENSE "$debroot/usr/share/doc/cloudcopy/copyright"
+
+          shlibdir=$(mktemp -d)
+          mkdir -p "$shlibdir/debian"
+          cat > "$shlibdir/debian/control" <<'EOF'
+          Source: cloudcopy
+          Section: utils
+          Priority: optional
+          Maintainer: Swaroop Wayadande <swaroopwayadande@users.noreply.github.com>
+
+          Package: cloudcopy
+          Architecture: any
+          Description: native GTK3 two-pane file manager for rclone
+           CloudCopy is a desktop file manager for rclone.
+          EOF
+          SHLIBS_DEPENDS=$(cd "$shlibdir" && dpkg-shlibdeps -O "$debroot/usr/bin/cloudcopy" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')
+          rm -rf "$shlibdir"
+          if [ -z "$SHLIBS_DEPENDS" ]; then
+            echo "Could not compute shared-library dependencies with dpkg-shlibdeps."
+            exit 1
+          fi
+
+          cat > "$debroot/DEBIAN/control" <<EOF
+          Package: cloudcopy
+          Version: ${VERSION}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Swaroop Wayadande <swaroopwayadande@users.noreply.github.com>
+          Installed-Size: $(du -sk "$debroot/usr" | cut -f1)
+          Depends: ${SHLIBS_DEPENDS}
+          Recommends: rclone
+          Description: native GTK3 two-pane file manager for rclone
+           CloudCopy is a desktop file manager for rclone with a two-pane
+           interface for browsing local files and cloud remotes, copying,
+           moving, syncing, deleting and creating folders.
+          EOF
+          dpkg-deb --build --root-owner-group "$debroot" "cloudcopy_${VERSION}_amd64.deb"
+          dpkg-deb --info "cloudcopy_${VERSION}_amd64.deb"
+          dpkg-deb --contents "cloudcopy_${VERSION}_amd64.deb"
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          if-no-files-found: error
+          path: |
+            cloudcopy_*.deb
+            cloudcopy-*.tar.gz
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-meson
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-gtk3
+            mingw-w64-x86_64-json-glib
+            zip
+            unzip
+
+      - name: Build
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n "s/^  version: '\([^']*\)',/\1/p" meson.build)
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$VERSION" ] || [ "$VERSION" != "$TAG_VERSION" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match meson version '${VERSION}'"
+            exit 1
+          fi
+          meson setup build --buildtype=release
+          ninja -C build
+
+      - name: Assemble portable Windows package
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          pkgdir="cloudcopy-windows-x64"
+          rm -rf "$pkgdir"
+          mkdir -p "$pkgdir"
+          cp build/cloudcopy.exe "$pkgdir/"
+
+          collect_dlls() {
+            local changed=1 pass=0
+            while [ "$changed" = 1 ] && [ "$pass" -lt 10 ]; do
+              changed=0
+              pass=$((pass + 1))
+              while IFS= read -r -d '' f; do
+                while IFS= read -r dll; do
+                  [ -n "$dll" ] || continue
+                  base=$(basename "$dll")
+                  if [ ! -f "$pkgdir/$base" ]; then
+                    cp "$dll" "$pkgdir/$base"
+                    changed=1
+                  fi
+                done < <(ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /mingw64/ {print $3}' || true)
+              done < <(find "$pkgdir" -type f \( -name '*.exe' -o -name '*.dll' \) -print0)
+            done
+          }
+
+          collect_dlls
+
+          mkdir -p "$pkgdir/share/glib-2.0/schemas" \
+                   "$pkgdir/share/icons" \
+                   "$pkgdir/lib/gdk-pixbuf-2.0/2.10.0/loaders" \
+                   "$pkgdir/etc" \
+                   "$pkgdir/share"
+          cp /mingw64/share/glib-2.0/schemas/gschemas.compiled "$pkgdir/share/glib-2.0/schemas/"
+          for theme in Adwaita hicolor HighContrast; do
+            if [ -d "/mingw64/share/icons/$theme" ]; then
+              cp -RL "/mingw64/share/icons/$theme" "$pkgdir/share/icons/"
+            fi
+          done
+          cp -RL /mingw64/lib/gdk-pixbuf-2.0/2.10.0/loaders/*.dll \
+            "$pkgdir/lib/gdk-pixbuf-2.0/2.10.0/loaders/"
+          if [ -d /mingw64/etc/fonts ]; then
+            cp -RL /mingw64/etc/fonts "$pkgdir/etc/fonts"
+          fi
+          if [ -d /mingw64/share/fontconfig ]; then
+            cp -RL /mingw64/share/fontconfig "$pkgdir/share/fontconfig"
+          fi
+
+          collect_dlls
+
+          cache="$PWD/$pkgdir/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
+          errfile="$PWD/pixbuf-loaders.err"
+          (
+            cd "$pkgdir"
+            gdk-pixbuf-query-loaders.exe lib/gdk-pixbuf-2.0/2.10.0/loaders/*.dll > "$cache" 2> "$errfile"
+          )
+          sed -E -i \
+            -e 's|"[A-Za-z]:[^"]*cloudcopy-windows-x64[/\\]*|"|g' \
+            -e 's|"/[^"]*cloudcopy-windows-x64/|"|g' \
+            "$cache"
+          if [ -s "$errfile" ]; then
+            echo "gdk-pixbuf-query-loaders reported problems:"
+            cat "$errfile"
+            exit 1
+          fi
+          rm -f "$errfile"
+          if grep -qE '^"[A-Za-z]:|^"/' "$cache"; then
+            echo "loaders.cache still contains absolute paths; the portable bundle would not be relocatable."
+            grep -nE '^"[A-Za-z]:|^"/' "$cache" | head -20
+            exit 1
+          fi
+          loader_dll_count=$(find "$pkgdir/lib/gdk-pixbuf-2.0/2.10.0/loaders" -maxdepth 1 -name '*.dll' | wc -l)
+          cache_loader_count=$(grep -cE '^"[^"]*loaders[/\\][^"]*\.dll"' "$cache" || true)
+          echo "Pixbuf loader DLLs: $loader_dll_count, cache entries: $cache_loader_count"
+          if [ "$loader_dll_count" -eq 0 ] || [ "$cache_loader_count" -ne "$loader_dll_count" ]; then
+            echo "Pixbuf loader cache does not match the bundled loader DLLs."
+            cat "$cache"
+            exit 1
+          fi
+
+          cat > "$pkgdir/cloudcopy.cmd" <<'EOF'
+          @echo off
+          setlocal
+          set "APP_DIR=%~dp0"
+          set "PATH=%APP_DIR%;%PATH%"
+          set "GTK_DATA_PREFIX=%APP_DIR%"
+          set "GTK_EXE_PREFIX=%APP_DIR%"
+          set "GSETTINGS_SCHEMA_DIR=%APP_DIR%share\glib-2.0\schemas"
+          set "GDK_PIXBUF_MODULE_FILE=%APP_DIR%lib\gdk-pixbuf-2.0\2.10.0\loaders.cache"
+          if exist "%APP_DIR%etc\fonts" set "FONTCONFIG_PATH=%APP_DIR%etc\fonts"
+          cd /d "%APP_DIR%"
+          start "" "%APP_DIR%cloudcopy.exe" %*
+          EOF
+          sed -i 's/$/\r/' "$pkgdir/cloudcopy.cmd"
+
+          rm -f cloudcopy-windows-x64.zip
+          zip -r -q cloudcopy-windows-x64.zip "$pkgdir"
+          unzip -l cloudcopy-windows-x64.zip
+
+          for entry in \
+            cloudcopy-windows-x64/cloudcopy.exe \
+            cloudcopy-windows-x64/cloudcopy.cmd \
+            cloudcopy-windows-x64/share/glib-2.0/schemas/gschemas.compiled \
+            cloudcopy-windows-x64/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache; do
+            if ! unzip -Z1 cloudcopy-windows-x64.zip | grep -qxF "$entry"; then
+              echo "Missing required entry: $entry"
+              exit 1
+            fi
+          done
+          dll_count=$(unzip -Z1 cloudcopy-windows-x64.zip | grep -cE '^cloudcopy-windows-x64/[^/]+\.dll$' || true)
+          loader_count=$(unzip -Z1 cloudcopy-windows-x64.zip | grep -cE '^cloudcopy-windows-x64/lib/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader-.*\.dll$' || true)
+          echo "Bundled top-level DLLs: $dll_count"
+          echo "Bundled pixbuf loaders: $loader_count"
+          if [ "$dll_count" -eq 0 ] || [ "$loader_count" -eq 0 ]; then
+            echo "Windows bundle is missing DLLs or pixbuf loaders."
+            exit 1
+          fi
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-package
+          if-no-files-found: error
+          path: cloudcopy-windows-x64.zip
+
+  release:
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --title "CloudCopy ${GITHUB_REF_NAME}" \
+            --generate-notes \
+            --verify-tag

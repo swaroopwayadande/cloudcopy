@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=CloudCopy
+GenericName=Cloud File Manager
+Comment=Two-pane file manager for rclone
+Exec=cloudcopy
+Icon=io.github.swaroopwayadande.cloudcopy
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=rclone;cloud;storage;sync;file-manager;
+StartupNotify=true

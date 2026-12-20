@@ -19,3 +19,13 @@ executable('cloudcopy', sources,
   dependencies: [gtk_dep, json_dep],
   win_subsystem: 'windows',
   install: true)
+
+install_data('cloudcopy.desktop',
+  rename: 'io.github.swaroopwayadande.cloudcopy.desktop',
+  install_dir: join_paths(get_option('datadir'), 'applications'))
+
+install_data('io.github.swaroopwayadande.cloudcopy.metainfo.xml',
+  install_dir: join_paths(get_option('datadir'), 'metainfo'))
+
+install_data('io.github.swaroopwayadande.cloudcopy.svg',
+  install_dir: join_paths(get_option('datadir'), 'icons', 'hicolor', 'scalable', 'apps'))

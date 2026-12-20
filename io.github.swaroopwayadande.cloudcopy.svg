@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>CloudCopy</title>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3b82f5"/>
+      <stop offset="1" stop-color="#0d4dcc"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="128" height="128" rx="30.72" fill="url(#background)"/>
+  <g fill="#ffffff">
+    <circle cx="42.24" cy="75.52" r="15.36"/>
+    <circle cx="61.44" cy="62.72" r="21.76"/>
+    <circle cx="84.48" cy="74.24" r="16.64"/>
+    <rect x="28.16" y="72.96" width="72.96" height="21.76" rx="10.88"/>
+  </g>
+</svg>

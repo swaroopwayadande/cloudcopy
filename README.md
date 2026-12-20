@@ -70,6 +70,17 @@ pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-meson \
   mingw-w64-x86_64-json-glib mingw-w64-x86_64-rclone
 ```
 
+## Install
+
+Pre-built packages are attached to the [`v0.1.0` release](../../releases/tag/v0.1.0):
+
+- **Linux (Debian/Ubuntu, amd64):** [`cloudcopy_0.1.0_amd64.deb`](../../releases/download/v0.1.0/cloudcopy_0.1.0_amd64.deb) — install with `sudo apt install ./cloudcopy_0.1.0_amd64.deb`.
+- **Windows (x64, MSYS2):** [`cloudcopy-windows-x64.zip`](../../releases/download/v0.1.0/cloudcopy-windows-x64.zip) — extract and run `cloudcopy.cmd`.
+- **Linux install-tree tarball:** [`cloudcopy-0.1.0.tar.gz`](../../releases/download/v0.1.0/cloudcopy-0.1.0.tar.gz).
+- **Checksums:** [`SHA256SUMS`](../../releases/download/v0.1.0/SHA256SUMS).
+
+rclone must be installed separately. Make sure it is on your `PATH`, or select its executable in CloudCopy's file picker. The `.deb` package recommends rclone.
+
 ## Build
 
 From the project directory:

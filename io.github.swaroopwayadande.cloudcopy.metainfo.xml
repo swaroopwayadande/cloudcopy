@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.swaroopwayadande.cloudcopy</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>CloudCopy</name>
+  <summary>Native GTK3 two-pane file manager for rclone</summary>
+  <description>
+    <p>CloudCopy is a native GTK3 desktop file manager for rclone. It shows local files and an rclone remote side by side in a two-pane window.</p>
+    <p>Browse remotes configured in rclone and copy, move, sync, delete and create folders without leaving the desktop. Sync runs a dry-run preview first and waits for confirmation before changing anything.</p>
+    <ul>
+      <li>Two-pane file manager for the local filesystem and any rclone remote</li>
+      <li>Copy, move, sync, delete and new folder actions</li>
+      <li>Sync preview with uploads, updates and deletions highlighted</li>
+      <li>Live transfer progress with a Cancel button</li>
+    </ul>
+    <p>CloudCopy requires rclone to be installed separately.</p>
+  </description>
+  <launchable type="desktop-id">io.github.swaroopwayadande.cloudcopy.desktop</launchable>
+  <url type="homepage">https://github.com/swaroopwayadande/cloudcopy</url>
+  <url type="bugtracker">https://github.com/swaroopwayadande/cloudcopy/issues</url>
+  <developer id="io.github.swaroopwayadande">
+    <name>Swaroop Wayadande</name>
+  </developer>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Two-pane file manager with local files on the left and an rclone remote on the right</caption>
+      <image type="source">https://raw.githubusercontent.com/swaroopwayadande/cloudcopy/master/reports/screenshots/main-window.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Sync preview showing uploads, updates and deletions before confirmation</caption>
+      <image type="source">https://raw.githubusercontent.com/swaroopwayadande/cloudcopy/master/reports/screenshots/sync-preview.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Delete confirmation dialog warning that deletion cannot be undone</caption>
+      <image type="source">https://raw.githubusercontent.com/swaroopwayadande/cloudcopy/master/reports/screenshots/delete-confirm.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Add a remote dialog</caption>
+      <image type="source">https://raw.githubusercontent.com/swaroopwayadande/cloudcopy/master/reports/screenshots/add-remote.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Error dialog with captured rclone output</caption>
+      <image type="source">https://raw.githubusercontent.com/swaroopwayadande/cloudcopy/master/reports/screenshots/error-dialog.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.1.0" date="2026-12-20">
+      <description>
+        <p>Initial release of CloudCopy, a native GTK3 two-pane file manager for rclone.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Network</category>
+    <category>FileTransfer</category>
+  </categories>
+</component>
